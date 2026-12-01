@@ -1,0 +1,102 @@
+import { z } from 'zod'
+import { CURRENCY_CODES, DISCOUNT_TYPES, JERSEY_VERSIONS, LIMITS, ORDER_STATUSES, PAYMENT_METHODS, PAYMENT_STATUSES } from '../types/enums.js'
+import { addressInputSchema } from './account.schemas.js'
+import { ALWAYS_REFINE, emailSchema, moneySchema, objectIdSchema, paginationQuerySchema, phoneInputSchema } from './common.schemas.js'
+
+/**
+ * Order, checkout and coupon requests.
+ *
+ * Checkout requests never contain prices: the client sends WHAT was chosen
+ * (product, size, options, badges, coupon) and the server prices every line
+ * from the database. This keeps prices tamper-proof.
+ */
+
+export const orderLineInputSchema = z.object({
+  productId: objectIdSchema,
+  size: z.string().trim().min(1).max(10),
+  quantity: z.number().int().min(1).max(LIMITS.quantityMax),
+  /** Jersey options (ignored / rejected for shoes by the pricing service). */
+  version: z.enum(JERSEY_VERSIONS).default('stadium'),
+  shorts: z.boolean().default(false),
+  nameNumber: z
+    .object({
+      name: z.string().trim().toUpperCase().min(1).max(14).regex(/^[A-Z .'-]+$/, 'use letters only'),
+      number: z.string().trim().regex(/^\d{1,2}$/, 'must be 1–2 digits'),
+    })
+    .optional(),
+  badgeIds: z.array(objectIdSchema).max(10).default([]),
+})
+
+const shippingAddressInputSchema = addressInputSchema.omit({ label: true, isDefault: true })
+
+/** POST /checkout/orders — storefront checkout (signed in or guest). */
+export const createOrderSchema = z.object({
+  contact: z.object({ email: emailSchema, phone: phoneInputSchema.optional() }),
+  shippingAddress: shippingAddressInputSchema,
+  items: z.array(orderLineInputSchema).min(1, 'the cart is empty').max(LIMITS.orderItemsMax),
+  couponCode: z.string().trim().toUpperCase().max(40).optional(),
+  paymentMethod: z.enum(['card', 'apple_pay'] as const),
+  displayCurrency: z.enum(CURRENCY_CODES).optional(),
+})
+
+/** POST /admin/orders — Admin › Orders › Manual Order (cash on delivery allowed). */
+export const createManualOrderSchema = createOrderSchema.extend({
+  paymentMethod: z.enum(PAYMENT_METHODS),
+  notes: z.string().trim().max(1000).optional(),
+})
+
+/** POST /checkout/quote — price a cart without creating an order. */
+export const quoteSchema = z.object({
+  items: z.array(orderLineInputSchema).min(1).max(LIMITS.orderItemsMax),
+  couponCode: z.string().trim().toUpperCase().max(40).optional(),
+  countryCode: z.string().trim().toUpperCase().regex(/^[A-Z]{2}$/).optional(),
+})
+
+/** PATCH /admin/orders/:orderNumber/status */
+export const updateOrderStatusSchema = z.object({
+  status: z.enum(ORDER_STATUSES),
+  note: z.string().trim().max(500).optional(),
+})
+
+export const orderListQuerySchema = paginationQuerySchema.extend({
+  q: z.string().trim().min(1).max(100).optional(),
+  status: z.enum(ORDER_STATUSES).optional(),
+  paymentStatus: z.enum(PAYMENT_STATUSES).optional(),
+  from: z.coerce.date().optional(),
+  to: z.coerce.date().optional(),
+})
+
+/* ───────────── Coupon ───────────── */
+
+const couponFields = z.object({
+  code: z.string().trim().toUpperCase().min(3).max(40).regex(/^[A-Z0-9_-]+$/, 'use letters, numbers, - or _'),
+  description: z.string().trim().max(200).optional(),
+  discountType: z.enum(DISCOUNT_TYPES),
+  value: moneySchema(0.01),
+  minSubtotal: moneySchema().optional(),
+  maxDiscount: moneySchema(0.01).optional(),
+  startsAt: z.coerce.date().optional(),
+  endsAt: z.coerce.date().optional(),
+  usageLimit: z.number().int().min(1).optional(),
+  perCustomerLimit: z.number().int().min(1).optional(),
+  isActive: z.boolean().default(true),
+})
+
+function couponRules(input: unknown, ctx: z.RefinementCtx): void {
+  const c = input as { discountType?: unknown; value?: unknown; maxDiscount?: unknown; startsAt?: unknown; endsAt?: unknown }
+  if (c.discountType === 'percentage' && typeof c.value === 'number' && c.value > 100) {
+    ctx.addIssue({ code: 'custom', path: ['value'], message: 'a percentage discount cannot exceed 100' })
+  }
+  if (c.discountType === 'fixed' && c.maxDiscount !== undefined) {
+    ctx.addIssue({ code: 'custom', path: ['maxDiscount'], message: 'only applies to percentage discounts' })
+  }
+  if (c.startsAt instanceof Date && c.endsAt instanceof Date && c.endsAt <= c.startsAt) {
+    ctx.addIssue({ code: 'custom', path: ['endsAt'], message: 'must be after startsAt' })
+  }
+}
+
+export const createCouponSchema = couponFields.superRefine(couponRules, ALWAYS_REFINE)
+export const updateCouponSchema = couponFields
+  .partial()
+  .refine((v) => Object.keys(v).length > 0, 'send at least one field')
+  .superRefine(couponRules, ALWAYS_REFINE)

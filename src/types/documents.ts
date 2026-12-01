@@ -1,0 +1,344 @@
+import type { Types } from 'mongoose'
+import type { ImageAsset, LocalizedText, PartialLocalizedText, PhoneNumber } from './common.js'
+import type {
+  AuthProvider,
+  BadgeStyle,
+  BadgeType,
+  BannerKind,
+  BannerPlacement,
+  BaseCurrency,
+  CurrencyCode,
+  DiscountType,
+  OrderOptionCode,
+  OrderSource,
+  OrderStatus,
+  PaymentMethod,
+  PaymentStatus,
+  PaymentTransactionStatus,
+  ProductStatus,
+  ProductType,
+  SettingKey,
+  UserRole,
+  UserStatus,
+} from './enums.js'
+
+/**
+ * Database document types: the shape each MongoDB collection stores.
+ * Mongoose models are declared against these (`Schema<ProductDoc>`).
+ * `_id`, `createdAt` and `updatedAt` come from Mongoose (see `WithTimestamps`).
+ */
+
+export interface Timestamps {
+  createdAt: Date
+  updatedAt: Date
+}
+
+/* ───────────── Product ───────────── */
+
+export interface ProductVariantDoc {
+  /** Size label; must be one of the sizes for the product type (enums.SIZES_BY_TYPE). */
+  size: string
+  /** Optional variant SKU (unique across all products when set). */
+  sku?: string
+  /** Admin can switch a size off; stock is unlimited, so there is no quantity. */
+  isAvailable: boolean
+  /** Jersey sizing detail, e.g. "38-40 in". */
+  chestInches?: string
+  /** Shoe size conversions. */
+  sizeUs?: number
+  sizeUk?: number
+  width?: string
+}
+
+export interface PricedOption {
+  enabled: boolean
+  /** Price in QAR added when the customer selects the option. */
+  price: number
+}
+
+/** Paid jersey options (all disabled for shoes). */
+export interface ProductCustomizationDoc {
+  nameNumber: PricedOption
+  authenticVersion: PricedOption
+  shorts: PricedOption
+}
+
+export interface ProductAttributesDoc {
+  material?: string
+  color?: string
+  colorFamily?: string
+  colorHex?: string
+  fit?: string
+  /** Shoe construction details. */
+  upperMaterial?: string
+  liningMaterial?: string
+  soleMaterial?: string
+  closureType?: string
+}
+
+export interface ProductDoc extends Timestamps {
+  type: ProductType
+  status: ProductStatus
+  slug: string
+  sku: string
+  name: LocalizedText
+  description?: PartialLocalizedText
+  /** Bullet-point features. */
+  features: PartialLocalizedText[]
+  brand?: string
+  /** Jerseys: club or national team. */
+  team?: string
+  categoryIds: Types.ObjectId[]
+  /** Normal and sponsor badges assigned to the product. */
+  badgeIds: Types.ObjectId[]
+  /** Display order = array order; the first image is the main image. */
+  images: ImageAsset[]
+  variants: ProductVariantDoc[]
+  price: number
+  /** Optional "was" price; must be higher than `price`. */
+  originalPrice?: number
+  currency: BaseCurrency
+  attributes: ProductAttributesDoc
+  customization: ProductCustomizationDoc
+  isFeatured: boolean
+}
+
+/* ───────────── Category (one collection for jerseys and shoes) ───────────── */
+
+export interface CategoryDoc extends Timestamps {
+  slug: string
+  name: LocalizedText
+  type: ProductType
+  image?: ImageAsset
+  isActive: boolean
+  showInMenu: boolean
+  menuOrder: number
+  parentId?: Types.ObjectId | null
+}
+
+/* ───────────── Badge ───────────── */
+
+export interface BadgeDoc extends Timestamps {
+  type: BadgeType
+  name: LocalizedText
+  /** Required for sponsor badges (their logo). */
+  image?: ImageAsset
+  /** Price in QAR when the badge is added to a product by the customer. */
+  price: number
+  style: BadgeStyle
+  isActive: boolean
+}
+
+/* ───────────── Banner ───────────── */
+
+export interface BannerContentDoc {
+  eyebrow?: PartialLocalizedText
+  title?: PartialLocalizedText
+  text?: PartialLocalizedText
+  buttonLabel?: PartialLocalizedText
+}
+
+export interface BannerDoc extends Timestamps {
+  kind: BannerKind
+  placement: BannerPlacement
+  image: ImageAsset
+  content: BannerContentDoc
+  /** The banner opens this category's page… */
+  categoryId?: Types.ObjectId | null
+  /** …or this link (internal path like "/jerseys" or an https URL). One of the two is required. */
+  link?: string
+  displayOrder: number
+  isActive: boolean
+}
+
+/* ───────────── User ───────────── */
+
+export interface LinkedProviderDoc {
+  provider: AuthProvider
+  /** Provider's user ID (e.g. Google `sub`); not used for email/phone. */
+  providerUserId?: string
+  linkedAt: Date
+}
+
+export interface UserDoc extends Timestamps {
+  firstName: string
+  lastName?: string
+  /** Lower-cased; unique when present. */
+  email?: string
+  phone?: PhoneNumber
+  /** Argon2id or bcrypt hash only — never a plaintext password. Excluded from queries by default. */
+  passwordHash?: string
+  roles: UserRole[]
+  providers: LinkedProviderDoc[]
+  status: UserStatus
+  emailVerifiedAt?: Date
+  phoneVerifiedAt?: Date
+  lastLoginAt?: Date
+}
+
+/* ───────────── Address ───────────── */
+
+export interface AddressDoc extends Timestamps {
+  userId: Types.ObjectId
+  label?: string
+  fullName: string
+  phone: PhoneNumber
+  /** ISO 3166-1 alpha-2, e.g. "QA". */
+  countryCode: string
+  region?: string
+  city: string
+  street: string
+  postalCode?: string
+  isDefault: boolean
+}
+
+/* ───────────── Wishlist (one per user) ───────────── */
+
+export interface WishlistItemDoc {
+  productId: Types.ObjectId
+  addedAt: Date
+}
+
+export interface WishlistDoc extends Timestamps {
+  userId: Types.ObjectId
+  items: WishlistItemDoc[]
+}
+
+/* ───────────── Order (item data is a snapshot taken at purchase) ───────────── */
+
+export interface OrderItemOptionDoc {
+  code: OrderOptionCode
+  label: string
+  /** e.g. personalisation text "ALI 7". */
+  value?: string
+  price: number
+}
+
+export interface OrderItemBadgeDoc {
+  badgeId: Types.ObjectId
+  type: BadgeType
+  name: LocalizedText
+  price: number
+}
+
+export interface OrderItemDoc {
+  /** Reference kept for reporting; the snapshot below stays valid if the product changes or is deleted. */
+  productId: Types.ObjectId
+  productType: ProductType
+  sku: string
+  variantSku?: string
+  name: LocalizedText
+  image?: string
+  size: string
+  quantity: number
+  /** Product price at purchase (QAR). */
+  unitPrice: number
+  options: OrderItemOptionDoc[]
+  badges: OrderItemBadgeDoc[]
+  /** (unitPrice + options + badges) × quantity. */
+  lineTotal: number
+}
+
+export interface OrderAddressDoc {
+  fullName: string
+  phone: PhoneNumber
+  countryCode: string
+  region?: string
+  city: string
+  street: string
+  postalCode?: string
+}
+
+export interface OrderContactDoc {
+  email: string
+  phone?: PhoneNumber
+}
+
+export interface OrderStatusChangeDoc {
+  status: OrderStatus
+  changedAt: Date
+  /** Admin/staff user who changed it (absent for system changes). */
+  changedBy?: Types.ObjectId
+  note?: string
+}
+
+export interface OrderDiscountDoc {
+  amount: number
+  couponCode?: string
+}
+
+export interface OrderDoc extends Timestamps {
+  orderNumber: string
+  /** Absent for guest checkout. */
+  userId?: Types.ObjectId | null
+  contact: OrderContactDoc
+  items: OrderItemDoc[]
+  subtotal: number
+  discount: OrderDiscountDoc
+  shippingFee: number
+  total: number
+  currency: BaseCurrency
+  /** Currency the customer was browsing in, with the rate used for display (informational). */
+  displayCurrency?: CurrencyCode
+  exchangeRate?: number
+  status: OrderStatus
+  statusHistory: OrderStatusChangeDoc[]
+  paymentStatus: PaymentStatus
+  paymentMethod: PaymentMethod
+  shippingAddress: OrderAddressDoc
+  source: OrderSource
+  notes?: string
+}
+
+/* ───────────── Payment (future-ready; no gateway integrated) ───────────── */
+
+export interface PaymentDoc extends Timestamps {
+  orderId: Types.ObjectId
+  /** Payment provider name, e.g. the gateway chosen later. */
+  provider: string
+  /** Provider's payment / session ID. */
+  providerReference?: string
+  method: PaymentMethod
+  amount: number
+  currency: CurrencyCode
+  status: PaymentTransactionStatus
+  /** Provider webhook event IDs already processed (idempotency). */
+  processedEventIds: string[]
+  failureReason?: string
+}
+
+/* ───────────── Coupon ───────────── */
+
+export interface CouponDoc extends Timestamps {
+  /** Upper-cased; unique. */
+  code: string
+  description?: string
+  discountType: DiscountType
+  /** Percentage (1–100) or fixed QAR amount. */
+  value: number
+  minSubtotal?: number
+  /** Cap for percentage discounts (QAR). */
+  maxDiscount?: number
+  startsAt?: Date
+  endsAt?: Date
+  usageLimit?: number
+  usedCount: number
+  perCustomerLimit?: number
+  isActive: boolean
+}
+
+/* ───────────── Setting (one document per key) ───────────── */
+
+export interface SettingDoc<V = unknown> extends Timestamps {
+  key: SettingKey
+  value: V
+  description?: string
+}
+
+/* ───────────── Counter (atomic sequences, e.g. order numbers) ───────────── */
+
+export interface CounterDoc {
+  /** Sequence name, e.g. "order". */
+  _id: string
+  seq: number
+}

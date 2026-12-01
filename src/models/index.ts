@@ -1,0 +1,28 @@
+/** All Mongoose models (importing this file registers every model with the connection). */
+export { Product, productSchema, type ProductDocument } from './product.model.js'
+export { Category, categorySchema, type CategoryDocument } from './category.model.js'
+export { Badge, badgeSchema, type BadgeDocument } from './badge.model.js'
+export { Banner, bannerSchema, type BannerDocument } from './banner.model.js'
+export { User, userSchema, type UserDocument } from './user.model.js'
+export { Address, addressSchema, type AddressDocument } from './address.model.js'
+export { Wishlist, wishlistSchema, type WishlistDocument } from './wishlist.model.js'
+export { Order, orderSchema, type OrderDocument } from './order.model.js'
+export { Payment, paymentSchema, type PaymentDocument } from './payment.model.js'
+export { Coupon, couponSchema, type CouponDocument } from './coupon.model.js'
+export { Setting, settingSchema, type SettingDocument } from './setting.model.js'
+export { Counter, counterSchema, nextSequence, nextOrderNumber, formatOrderNumber } from './counter.model.js'
+
+import { Address } from './address.model.js'
+import { Badge } from './badge.model.js'
+import { Banner } from './banner.model.js'
+import { Category } from './category.model.js'
+import { Counter } from './counter.model.js'
+import { Coupon } from './coupon.model.js'
+import { Order } from './order.model.js'
+import { Payment } from './payment.model.js'
+import { Product } from './product.model.js'
+import { Setting } from './setting.model.js'
+import { User } from './user.model.js'
+import { Wishlist } from './wishlist.model.js'
+
+export const ALL_MODELS = [Product, Category, Badge, Banner, User, Address, Wishlist, Order, Payment, Coupon, Setting, Counter] as const
