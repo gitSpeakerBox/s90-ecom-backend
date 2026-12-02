@@ -44,6 +44,8 @@ export const userSchema = new Schema<UserDoc>(
     emailVerifiedAt: { type: Date },
     phoneVerifiedAt: { type: Date },
     lastLoginAt: { type: Date },
+    failedLoginAttempts: { type: Number, required: true, default: 0, min: 0 },
+    lockedUntil: { type: Date },
   },
   baseSchemaOptions
 )
@@ -69,7 +71,7 @@ userSchema.index(
 userSchema.index({ roles: 1, status: 1 }, { name: 'roles_status' })
 userSchema.index({ createdAt: -1 }, { name: 'newest' })
 
-userSchema.plugin(toJSONPlugin, { hide: ['passwordHash'] })
+userSchema.plugin(toJSONPlugin, { hide: ['passwordHash', 'failedLoginAttempts', 'lockedUntil'] })
 
 export type UserDocument = HydratedDocument<UserDoc>
 export const User: Model<UserDoc> = model<UserDoc>('User', userSchema)

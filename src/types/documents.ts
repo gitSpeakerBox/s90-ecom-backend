@@ -17,6 +17,7 @@ import type {
   PaymentTransactionStatus,
   ProductStatus,
   ProductType,
+  SessionScope,
   SettingKey,
   UserRole,
   UserStatus,
@@ -56,11 +57,24 @@ export interface PricedOption {
   price: number
 }
 
-/** Paid jersey options (all disabled for shoes). */
+/** A jersey version without a surcharge (Stadium is sold at the product price). */
+export interface ToggleOption {
+  enabled: boolean
+}
+
+/**
+ * Jersey options (all paid options disabled for shoes).
+ * - `stadium`: the default version at the product price (enabled unless switched off).
+ * - `authenticVersion`: the Authentic version; `price` is added to the product price.
+ * - `shorts` / `track`: optional add-ons; `price` is added when the customer selects one.
+ * Products saved before `stadium` / `track` existed are read as stadium on, track off.
+ */
 export interface ProductCustomizationDoc {
   nameNumber: PricedOption
+  stadium: ToggleOption
   authenticVersion: PricedOption
   shorts: PricedOption
+  track: PricedOption
 }
 
 export interface ProductAttributesDoc {
@@ -174,6 +188,29 @@ export interface UserDoc extends Timestamps {
   emailVerifiedAt?: Date
   phoneVerifiedAt?: Date
   lastLoginAt?: Date
+  /** Consecutive wrong passwords; reset on a successful sign-in. */
+  failedLoginAttempts: number
+  /** Sign-in refused until this time after too many wrong passwords. */
+  lockedUntil?: Date
+}
+
+/* ───────────── Session ───────────── */
+
+/**
+ * A signed-in browser. The cookie holds a random token; only its SHA-256 hash
+ * is stored, so a database leak does not expose usable sessions.
+ */
+export interface SessionDoc extends Timestamps {
+  tokenHash: string
+  userId: Types.ObjectId
+  scope: SessionScope
+  /** Idle expiry (pushed forward while the session is used); MongoDB deletes the session after it. */
+  expiresAt: Date
+  /** Hard limit from sign-in; refresh never extends it. */
+  absoluteExpiresAt: Date
+  lastSeenAt: Date
+  ip?: string
+  userAgent?: string
 }
 
 /* ───────────── Address ───────────── */

@@ -90,3 +90,21 @@ export const csvQuerySchema = z
  * must check value types defensively.
  */
 export const ALWAYS_REFINE = { when: (payload: { value: unknown }) => typeof payload.value === 'object' && payload.value !== null } as const
+
+type WithoutDefault<T> = T extends z.ZodDefault<infer Inner> ? Inner : T
+
+/**
+ * Partial version of an object schema for PATCH requests, with field defaults
+ * removed. Zod 4 applies `.default()` even inside `.partial()`, which would
+ * silently reset every field that was not sent (status → draft, lists → []).
+ * Fields not sent stay undefined, so the stored values are kept.
+ */
+export function partialUpdate<Shape extends z.ZodRawShape>(schema: z.ZodObject<Shape>) {
+  const shape = Object.fromEntries(
+    Object.entries(schema.shape).map(([key, field]) => [key, field instanceof z.ZodDefault ? field.unwrap() : field])
+  ) as { [K in keyof Shape]: WithoutDefault<Shape[K]> }
+  return z.object(shape).partial()
+}
+
+/** Refinement for PATCH bodies: at least one field. */
+export const NOT_EMPTY = [(v: object) => Object.keys(v).length > 0, 'send at least one field'] as const

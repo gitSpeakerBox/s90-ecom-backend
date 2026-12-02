@@ -1,3 +1,4 @@
+import cookieParser from 'cookie-parser'
 import cors from 'cors'
 import express, { type Express } from 'express'
 import helmet from 'helmet'
@@ -5,6 +6,7 @@ import morgan from 'morgan'
 import type { AppConfig } from './config/env.js'
 import { createErrorHandler } from './middleware/errorHandler.js'
 import { notFound } from './middleware/notFound.js'
+import { originCheck } from './middleware/originCheck.js'
 import { requestId } from './middleware/requestId.js'
 import { createApiRouter } from './routes/index.js'
 
@@ -13,6 +15,8 @@ export function createApp(config: AppConfig): Express {
   const app = express()
 
   app.disable('x-powered-by')
+  // Behind a reverse proxy / load balancer, req.ip (rate limiting) comes from X-Forwarded-For.
+  app.set('trust proxy', config.trustProxy)
 
   // Request ID first, so every log line and error response can carry it.
   app.use(requestId)
@@ -20,7 +24,7 @@ export function createApp(config: AppConfig): Express {
   // Security headers (HSTS, no-sniff, frame protection, CSP for any HTML responses…).
   app.use(helmet())
 
-  // CORS: only the configured storefront/admin origins; cookies allowed for future auth.
+  // CORS: only the configured storefront/admin origins; cookies allowed (session authentication).
   // Requests without an Origin header (curl, server-to-server, health checks) are allowed.
   const allowed = new Set(config.frontendOrigins)
   app.use(
@@ -32,6 +36,8 @@ export function createApp(config: AppConfig): Express {
 
   // JSON bodies only, with a size limit (images will be uploaded to Cloudinary, not through JSON).
   app.use(express.json({ limit: '1mb' }))
+  // Session cookies (unsigned: the value is a random token checked against the database).
+  app.use(cookieParser())
 
   // Request logging: concise in development, Apache "combined" format in production.
   morgan.token('id', (req) => (req as express.Request).id)
@@ -44,7 +50,8 @@ export function createApp(config: AppConfig): Express {
     )
   )
 
-  app.use('/api', createApiRouter(config))
+  // CSRF defence: state-changing requests from browsers must come from an allowed origin.
+  app.use('/api', originCheck(config.frontendOrigins), createApiRouter(config))
 
   app.use(notFound)
   app.use(createErrorHandler(config.isProduction))

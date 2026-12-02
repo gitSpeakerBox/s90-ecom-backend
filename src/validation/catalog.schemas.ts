@@ -1,16 +1,20 @@
 import { z } from 'zod'
 import { BADGE_STYLES, BADGE_TYPES, BANNER_KINDS, BANNER_PLACEMENTS, PLACEMENTS_BY_KIND, PRODUCT_TYPES } from '../types/enums.js'
-import { ALWAYS_REFINE, booleanQuerySchema, imageSchema, localizedTextSchema, moneySchema, objectIdSchema, partialLocalizedTextSchema, slugSchema } from './common.schemas.js'
+import { ALWAYS_REFINE, NOT_EMPTY, booleanQuerySchema, imageSchema, localizedTextSchema, moneySchema, objectIdSchema, partialLocalizedTextSchema, partialUpdate, slugSchema } from './common.schemas.js'
 
 /** Category, Badge and Banner requests (Admin › Categories, Badges, Hero / Sub Banners). */
 
 /* ───────────── Category ───────────── */
 
+/**
+ * The image is not part of the body: it is uploaded as a file (multipart field
+ * `image`, JSON fields in `data`) and stored in Cloudinary, like product images.
+ */
 const categoryFields = z.object({
-  slug: slugSchema,
+  /** Optional: created from the English name when not sent. */
+  slug: slugSchema.optional(),
   name: localizedTextSchema,
   type: z.enum(PRODUCT_TYPES),
-  image: imageSchema.optional(),
   isActive: z.boolean().default(true),
   showInMenu: z.boolean().default(true),
   menuOrder: z.number().int().min(0).default(0),
@@ -18,7 +22,10 @@ const categoryFields = z.object({
 })
 
 export const createCategorySchema = categoryFields
-export const updateCategorySchema = categoryFields.partial().refine((v) => Object.keys(v).length > 0, 'send at least one field')
+/** `removeImage: true` deletes the current image (ignored when a new image file is sent). */
+export const updateCategoryFieldsSchema = partialUpdate(categoryFields).extend({ removeImage: z.boolean().optional() })
+/** JSON update: at least one field (a multipart update may carry only the new image). */
+export const updateCategorySchema = updateCategoryFieldsSchema.refine(...NOT_EMPTY)
 
 export const categoryListQuerySchema = z.object({
   type: z.enum(PRODUCT_TYPES).optional(),
@@ -40,7 +47,7 @@ export const createBadgeSchema = badgeFields.superRefine((input, ctx) => {
   const b = input as { type?: unknown; image?: unknown }
   if (b.type === 'sponsor' && !b.image) ctx.addIssue({ code: 'custom', path: ['image'], message: 'a sponsor badge needs a logo image' })
 }, ALWAYS_REFINE)
-export const updateBadgeSchema = badgeFields.partial().refine((v) => Object.keys(v).length > 0, 'send at least one field')
+export const updateBadgeSchema = partialUpdate(badgeFields).refine(...NOT_EMPTY)
 
 /* ───────────── Banner ───────────── */
 
@@ -76,7 +83,7 @@ export const createBannerSchema = bannerFields.superRefine((input, ctx) => {
   }
   if (!b.categoryId && !b.link) ctx.addIssue({ code: 'custom', path: ['link'], message: 'a banner needs a category or a link' })
 }, ALWAYS_REFINE)
-export const updateBannerSchema = bannerFields.partial().refine((v) => Object.keys(v).length > 0, 'send at least one field')
+export const updateBannerSchema = partialUpdate(bannerFields).refine(...NOT_EMPTY)
 
 export const bannerListQuerySchema = z.object({
   placement: z.enum(BANNER_PLACEMENTS).optional(),

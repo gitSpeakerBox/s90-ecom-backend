@@ -12,7 +12,7 @@ import type {
   UserDoc,
   WishlistDoc,
 } from '../documents.js'
-import type { SettingKey } from '../enums.js'
+import type { AdminPermission, SettingKey } from '../enums.js'
 import type { SettingValues } from '../../validation/setting.schemas.js'
 
 /**
@@ -111,6 +111,22 @@ export type BannerResponse = Resource<BannerDoc>
 export type UserResponse = Resource<Omit<UserDoc, 'passwordHash'>>
 /** The signed-in user as returned to the storefront. */
 export type CurrentUserResponse = Pick<UserResponse, 'id' | 'firstName' | 'lastName' | 'email' | 'phone' | 'roles'>
+
+/** Sign-in / register / me / refresh. The session itself is in an HttpOnly cookie, never in the body. */
+export interface AuthSessionResponse {
+  user: CurrentUserResponse
+  /** Send back as the X-CSRF-Token header on POST/PUT/PATCH/DELETE requests. */
+  csrfToken: string
+  /** Idle expiry (moves forward while the session is used). */
+  expiresAt: string
+  /** Latest possible expiry; after it the user must sign in again. */
+  absoluteExpiresAt: string
+}
+
+/** Admin sign-in / me / refresh: also the permissions granted by the stored roles. */
+export interface AdminSessionResponse extends AuthSessionResponse {
+  permissions: AdminPermission[]
+}
 
 export type AddressResponse = Resource<AddressDoc>
 

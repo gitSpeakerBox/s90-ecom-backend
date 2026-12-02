@@ -1,0 +1,4341 @@
+{
+  "info": {
+    "_postman_id": "8c2f6d1a-7b4e-4f55-a0c3-0c90a7e5e004",
+    "name": "S90 SPORT – Products API",
+    "description": "Step 4: product CRUD, images (Cloudinary), filters, search, sorting, pagination and authorization. Needs the S90 SPORT – Local environment with an admin and a staff account, two categories (one jersey, one shoe) and a badge. Every product it creates is deleted again at the end. Run from the postman/ folder (image fixtures in postman/fixtures).",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "1 · Create & validation",
+      "item": [
+        {
+          "name": "Admin login",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.text() ? pm.response.json() : {};",
+                  "const status = (c) => pm.test(`status ${c}`, () => pm.response.to.have.status(c));",
+                  "const code = (c) => pm.test(`error code ${c}`, () => pm.expect(body.error && body.error.code).to.eql(c));",
+                  "const v = (k) => pm.variables.get(k);",
+                  "const ids = () => (body.data || []).map(p => p.id);",
+                  "status(200);",
+                  "pm.collectionVariables.set('adminCsrf', body.data.csrfToken);",
+                  "pm.test('has product permissions', () => ['products:read','products:write'].forEach(p => pm.expect(body.data.permissions).to.include(p)));"
+                ]
+              }
+            },
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.collectionVariables.get('run')) { const r = Date.now().toString(36); pm.collectionVariables.set('run', r); pm.collectionVariables.set('RUN', r.toUpperCase()); }"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/admin/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "admin",
+                "auth",
+                "login"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{adminEmail}}\",\n  \"password\": \"{{adminPassword}}\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Create jersey (JSON, draft, no images)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.text() ? pm.response.json() : {};",
+                  "const status = (c) => pm.test(`status ${c}`, () => pm.response.to.have.status(c));",
+                  "const code = (c) => pm.test(`error code ${c}`, () => pm.expect(body.error && body.error.code).to.eql(c));",
+                  "const v = (k) => pm.variables.get(k);",
+                  "const ids = () => (body.data || []).map(p => p.id);",
+                  "status(201);",
+                  "const p = body.data; pm.collectionVariables.set('jerseyId', p.id); pm.collectionVariables.set('jerseySlug', p.slug);",
+                  "pm.test('draft, QAR, no images', () => { pm.expect(p.status).to.eql('draft'); pm.expect(p.currency).to.eql('QAR'); pm.expect(p.images).to.eql([]); });",
+                  "pm.test('bilingual name and description preserved', () => { pm.expect(p.name.ar).to.match(/[\\u0600-\\u06FF]/); pm.expect(p.description.ar).to.eql('قميص مريح ليوم المباراة.'); });",
+                  "pm.test('SKU upper-cased, variant SKU kept', () => { pm.expect(p.sku).to.eql(`TST-J-${v('RUN')}`); pm.expect(p.variants.find(x => x.size === 'L').sku).to.eql(`TST-J-${v('RUN')}-L`); });",
+                  "pm.test('sizes available by default', () => pm.expect(p.variants.every(x => x.isAvailable)).to.be.true);",
+                  "pm.test('options: name & number on, others off', () => { pm.expect(p.customization.nameNumber).to.eql({ enabled: true, price: 25 }); pm.expect(p.customization.shorts.enabled).to.be.false; });",
+                  "pm.test('no stock quantity stored (unlimited stock)', () => pm.expect(p).to.not.have.property('stockQuantity'));",
+                  "pm.test('references stored', () => { pm.expect(p.categoryIds).to.eql([v('jerseyCategoryId')]); pm.expect(p.badgeIds).to.eql([v('badgeId')]); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-CSRF-Token",
+                "value": "{{adminCsrf}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/admin/products",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "admin",
+                "products"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"type\": \"jersey\",\n  \"status\": \"draft\",\n  \"slug\": \"test-barcelona-home-jersey-{{run}}\",\n  \"sku\": \"TST-J-{{RUN}}\",\n  \"name\": {\n    \"en\": \"Test Barcelona Home Jersey {{run}}\",\n    \"ar\": \"قميص برشلونة للاختبار {{run}}\"\n  },\n  \"description\": {\n    \"en\": \"Breathable match-day jersey.\",\n    \"ar\": \"قميص مريح ليوم المباراة.\"\n  },\n  \"team\": \"Barcelona\",\n  \"brand\": \"Nike\",\n  \"categoryIds\": [\n    \"{{jerseyCategoryId}}\"\n  ],\n  \"badgeIds\": [\n    \"{{badgeId}}\"\n  ],\n  \"variants\": [\n    {\n      \"size\": \"S\"\n    },\n    {\n      \"size\": \"M\"\n    },\n    {\n      \"size\": \"L\",\n      \"sku\": \"TST-J-{{RUN}}-L\"\n    }\n  ],\n  \"price\": 250,\n  \"originalPrice\": 300,\n  \"attributes\": {\n    \"colorFamily\": \"red\",\n    \"material\": \"Polyester\"\n  },\n  \"customization\": {\n    \"nameNumber\": {\n      \"enabled\": true,\n      \"price\": 25\n    }\n  },\n  \"stockQuantity\": 50\n}"
+            }
+          }
+        },
+        {
+          "name": "Duplicate slug → 409",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.text() ? pm.response.json() : {};",
+                  "const status = (c) => pm.test(`status ${c}`, () => pm.response.to.have.status(c));",
+                  "const code = (c) => pm.test(`error code ${c}`, () => pm.expect(body.error && body.error.code).to.eql(c));",
+                  "const v = (k) => pm.variables.get(k);",
+                  "const ids = () => (body.data || []).map(p => p.id);",
+                  "status(409);",
+                  "code('SLUG_TAKEN');"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-CSRF-Token",
+                "value": "{{adminCsrf}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/admin/products",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "admin",
+                "products"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"type\": \"jersey\",\n  \"status\": \"draft\",\n  \"slug\": \"test-barcelona-home-jersey-{{run}}\",\n  \"sku\": \"TST-J2-{{RUN}}\",\n  \"name\": {\n    \"en\": \"Test Barcelona Home Jersey {{run}}\",\n    \"ar\": \"قميص برشلونة للاختبار {{run}}\"\n  },\n  \"description\": {\n    \"en\": \"Breathable match-day jersey.\",\n    \"ar\": \"قميص مريح ليوم المباراة.\"\n  },\n  \"team\": \"Barcelona\",\n  \"brand\": \"Nike\",\n  \"categoryIds\": [\n    \"{{jerseyCategoryId}}\"\n  ],\n  \"badgeIds\": [\n    \"{{badgeId}}\"\n  ],\n  \"variants\": [\n    {\n      \"size\": \"S\"\n    }\n  ],\n  \"price\": 250,\n  \"originalPrice\": 300,\n  \"attributes\": {\n    \"colorFamily\": \"red\",\n    \"material\": \"Polyester\"\n  },\n  \"customization\": {\n    \"nameNumber\": {\n      \"enabled\": true,\n      \"price\": 25\n    }\n  },\n  \"stockQuantity\": 50\n}"
+            }
+          }
+        },
+        {
+          "name": "Duplicate SKU → 409",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.text() ? pm.response.json() : {};",
+                  "const status = (c) => pm.test(`status ${c}`, () => pm.response.to.have.status(c));",
+                  "const code = (c) => pm.test(`error code ${c}`, () => pm.expect(body.error && body.error.code).to.eql(c));",
+                  "const v = (k) => pm.variables.get(k);",
+                  "const ids = () => (body.data || []).map(p => p.id);",
+                  "status(409);",
+                  "code('SKU_TAKEN');"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-CSRF-Token",
+                "value": "{{adminCsrf}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/admin/products",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "admin",
+                "products"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"type\": \"jersey\",\n  \"status\": \"draft\",\n  \"slug\": \"other-{{run}}\",\n  \"sku\": \"TST-J-{{RUN}}\",\n  \"name\": {\n    \"en\": \"Test Barcelona Home Jersey {{run}}\",\n    \"ar\": \"قميص برشلونة للاختبار {{run}}\"\n  },\n  \"description\": {\n    \"en\": \"Breathable match-day jersey.\",\n    \"ar\": \"قميص مريح ليوم المباراة.\"\n  },\n  \"team\": \"Barcelona\",\n  \"brand\": \"Nike\",\n  \"categoryIds\": [\n    \"{{jerseyCategoryId}}\"\n  ],\n  \"badgeIds\": [\n    \"{{badgeId}}\"\n  ],\n  \"variants\": [\n    {\n      \"size\": \"S\"\n    }\n  ],\n  \"price\": 250,\n  \"originalPrice\": 300,\n  \"attributes\": {\n    \"colorFamily\": \"red\",\n    \"material\": \"Polyester\"\n  },\n  \"customization\": {\n    \"nameNumber\": {\n      \"enabled\": true,\n      \"price\": 25\n    }\n  },\n  \"stockQuantity\": 50\n}"
+            }
+          }
+        },
+        {
+          "name": "Duplicate size SKU across products → 409",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.text() ? pm.response.json() : {};",
+                  "const status = (c) => pm.test(`status ${c}`, () => pm.response.to.have.status(c));",
+                  "const code = (c) => pm.test(`error code ${c}`, () => pm.expect(body.error && body.error.code).to.eql(c));",
+                  "const v = (k) => pm.variables.get(k);",
+                  "const ids = () => (body.data || []).map(p => p.id);",
+                  "status(409);",
+                  "code('VARIANT_SKU_TAKEN');"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-CSRF-Token",
+                "value": "{{adminCsrf}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/admin/products",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "admin",
+                "products"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"type\": \"jersey\",\n  \"status\": \"draft\",\n  \"slug\": \"other-{{run}}\",\n  \"sku\": \"TST-J3-{{RUN}}\",\n  \"name\": {\n    \"en\": \"Test Barcelona Home Jersey {{run}}\",\n    \"ar\": \"قميص برشلونة للاختبار {{run}}\"\n  },\n  \"description\": {\n    \"en\": \"Breathable match-day jersey.\",\n    \"ar\": \"قميص مريح ليوم المباراة.\"\n  },\n  \"team\": \"Barcelona\",\n  \"brand\": \"Nike\",\n  \"categoryIds\": [\n    \"{{jerseyCategoryId}}\"\n  ],\n  \"badgeIds\": [\n    \"{{badgeId}}\"\n  ],\n  \"variants\": [\n    {\n      \"size\": \"L\",\n      \"sku\": \"TST-J-{{RUN}}-L\"\n    }\n  ],\n  \"price\": 250,\n  \"originalPrice\": 300,\n  \"attributes\": {\n    \"colorFamily\": \"red\",\n    \"material\": \"Polyester\"\n  },\n  \"customization\": {\n    \"nameNumber\": {\n      \"enabled\": true,\n      \"price\": 25\n    }\n  },\n  \"stockQuantity\": 50\n}"
+            }
+          }
+        },
+        {
+          "name": "Invalid data → 400 with every problem",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.text() ? pm.response.json() : {};",
+                  "const status = (c) => pm.test(`status ${c}`, () => pm.response.to.have.status(c));",
+                  "const code = (c) => pm.test(`error code ${c}`, () => pm.expect(body.error && body.error.code).to.eql(c));",
+                  "const v = (k) => pm.variables.get(k);",
+                  "const ids = () => (body.data || []).map(p => p.id);",
+                  "status(400);",
+                  "code('VALIDATION_ERROR');",
+                  "const paths = body.error.details.map(d => d.path);",
+                  "pm.test('price, Arabic name, wrong size, duplicate size, option price reported', () => ['price','name.ar','variants.0.size','variants.2.size','customization.shorts.price'].forEach(p => pm.expect(paths).to.include(p)));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-CSRF-Token",
+                "value": "{{adminCsrf}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/admin/products",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "admin",
+                "products"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"type\": \"jersey\",\n  \"status\": \"draft\",\n  \"slug\": \"bad-{{run}}\",\n  \"sku\": \"TST-BAD-{{RUN}}\",\n  \"name\": {\n    \"en\": \"X\",\n    \"ar\": \"English only\"\n  },\n  \"description\": {\n    \"en\": \"Breathable match-day jersey.\",\n    \"ar\": \"قميص مريح ليوم المباراة.\"\n  },\n  \"team\": \"Barcelona\",\n  \"brand\": \"Nike\",\n  \"categoryIds\": [\n    \"{{jerseyCategoryId}}\"\n  ],\n  \"badgeIds\": [\n    \"{{badgeId}}\"\n  ],\n  \"variants\": [\n    {\n      \"size\": \"42\"\n    },\n    {\n      \"size\": \"S\"\n    },\n    {\n      \"size\": \"S\"\n    }\n  ],\n  \"price\": 10.555,\n  \"originalPrice\": 300,\n  \"attributes\": {\n    \"colorFamily\": \"red\",\n    \"material\": \"Polyester\"\n  },\n  \"customization\": {\n    \"shorts\": {\n      \"enabled\": true,\n      \"price\": 0\n    }\n  },\n  \"stockQuantity\": 50\n}"
+            }
+          }
+        },
+        {
+          "name": "\"Was\" price not above price → 400",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.text() ? pm.response.json() : {};",
+                  "const status = (c) => pm.test(`status ${c}`, () => pm.response.to.have.status(c));",
+                  "const code = (c) => pm.test(`error code ${c}`, () => pm.expect(body.error && body.error.code).to.eql(c));",
+                  "const v = (k) => pm.variables.get(k);",
+                  "const ids = () => (body.data || []).map(p => p.id);",
+                  "status(400);",
+                  "pm.test('originalPrice reported', () => pm.expect(body.error.details.map(d => d.path)).to.include('originalPrice'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-CSRF-Token",
+                "value": "{{adminCsrf}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/admin/products",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "admin",
+                "products"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"type\": \"jersey\",\n  \"status\": \"draft\",\n  \"slug\": \"bad2-{{run}}\",\n  \"sku\": \"TST-BAD2-{{RUN}}\",\n  \"name\": {\n    \"en\": \"Test Barcelona Home Jersey {{run}}\",\n    \"ar\": \"قميص برشلونة للاختبار {{run}}\"\n  },\n  \"description\": {\n    \"en\": \"Breathable match-day jersey.\",\n    \"ar\": \"قميص مريح ليوم المباراة.\"\n  },\n  \"team\": \"Barcelona\",\n  \"brand\": \"Nike\",\n  \"categoryIds\": [\n    \"{{jerseyCategoryId}}\"\n  ],\n  \"badgeIds\": [\n    \"{{badgeId}}\"\n  ],\n  \"variants\": [\n    {\n      \"size\": \"S\"\n    }\n  ],\n  \"price\": 250,\n  \"originalPrice\": 200,\n  \"attributes\": {\n    \"colorFamily\": \"red\",\n    \"material\": \"Polyester\"\n  },\n  \"customization\": {\n    \"nameNumber\": {\n      \"enabled\": true,\n      \"price\": 25\n    }\n  },\n  \"stockQuantity\": 50\n}"
+            }
+          }
+        },
+        {
+          "name": "Shoe category on a jersey → 400",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.text() ? pm.response.json() : {};",
+                  "const status = (c) => pm.test(`status ${c}`, () => pm.response.to.have.status(c));",
+                  "const code = (c) => pm.test(`error code ${c}`, () => pm.expect(body.error && body.error.code).to.eql(c));",
+                  "const v = (k) => pm.variables.get(k);",
+                  "const ids = () => (body.data || []).map(p => p.id);",
+                  "status(400);",
+                  "code('INVALID_REFERENCE');",
+                  "pm.test('names the category', () => pm.expect(body.error.details[0].message).to.match(/shoe category/));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-CSRF-Token",
+                "value": "{{adminCsrf}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/admin/products",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "admin",
+                "products"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"type\": \"jersey\",\n  \"status\": \"draft\",\n  \"slug\": \"bad3-{{run}}\",\n  \"sku\": \"TST-BAD3-{{RUN}}\",\n  \"name\": {\n    \"en\": \"Test Barcelona Home Jersey {{run}}\",\n    \"ar\": \"قميص برشلونة للاختبار {{run}}\"\n  },\n  \"description\": {\n    \"en\": \"Breathable match-day jersey.\",\n    \"ar\": \"قميص مريح ليوم المباراة.\"\n  },\n  \"team\": \"Barcelona\",\n  \"brand\": \"Nike\",\n  \"categoryIds\": [\n    \"{{shoeCategoryId}}\"\n  ],\n  \"badgeIds\": [\n    \"{{badgeId}}\"\n  ],\n  \"variants\": [\n    {\n      \"size\": \"S\"\n    }\n  ],\n  \"price\": 250,\n  \"originalPrice\": 300,\n  \"attributes\": {\n    \"colorFamily\": \"red\",\n    \"material\": \"Polyester\"\n  },\n  \"customization\": {\n    \"nameNumber\": {\n      \"enabled\": true,\n      \"price\": 25\n    }\n  },\n  \"stockQuantity\": 50\n}"
+            }
+          }
+        },
+        {
+          "name": "Unknown badge → 400",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.text() ? pm.response.json() : {};",
+                  "const status = (c) => pm.test(`status ${c}`, () => pm.response.to.have.status(c));",
+                  "const code = (c) => pm.test(`error code ${c}`, () => pm.expect(body.error && body.error.code).to.eql(c));",
+                  "const v = (k) => pm.variables.get(k);",
+                  "const ids = () => (body.data || []).map(p => p.id);",
+                  "status(400);",
+                  "code('INVALID_REFERENCE');"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-CSRF-Token",
+                "value": "{{adminCsrf}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/admin/products",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "admin",
+                "products"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"type\": \"jersey\",\n  \"status\": \"draft\",\n  \"slug\": \"bad4-{{run}}\",\n  \"sku\": \"TST-BAD4-{{RUN}}\",\n  \"name\": {\n    \"en\": \"Test Barcelona Home Jersey {{run}}\",\n    \"ar\": \"قميص برشلونة للاختبار {{run}}\"\n  },\n  \"description\": {\n    \"en\": \"Breathable match-day jersey.\",\n    \"ar\": \"قميص مريح ليوم المباراة.\"\n  },\n  \"team\": \"Barcelona\",\n  \"brand\": \"Nike\",\n  \"categoryIds\": [\n    \"{{jerseyCategoryId}}\"\n  ],\n  \"badgeIds\": [\n    \"0123456789abcdef01234567\"\n  ],\n  \"variants\": [\n    {\n      \"size\": \"S\"\n    }\n  ],\n  \"price\": 250,\n  \"originalPrice\": 300,\n  \"attributes\": {\n    \"colorFamily\": \"red\",\n    \"material\": \"Polyester\"\n  },\n  \"customization\": {\n    \"nameNumber\": {\n      \"enabled\": true,\n      \"price\": 25\n    }\n  },\n  \"stockQuantity\": 50\n}"
+            }
+          }
+        },
+        {
+          "name": "Active without images → 400",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.text() ? pm.response.json() : {};",
+                  "const status = (c) => pm.test(`status ${c}`, () => pm.response.to.have.status(c));",
+                  "const code = (c) => pm.test(`error code ${c}`, () => pm.expect(body.error && body.error.code).to.eql(c));",
+                  "const v = (k) => pm.variables.get(k);",
+                  "const ids = () => (body.data || []).map(p => p.id);",
+                  "status(400);",
+                  "pm.test('images reported', () => pm.expect(body.error.details.map(d => d.path)).to.include('images'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-CSRF-Token",
+                "value": "{{adminCsrf}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/admin/products",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "admin",
+                "products"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"type\": \"jersey\",\n  \"status\": \"active\",\n  \"slug\": \"bad5-{{run}}\",\n  \"sku\": \"TST-BAD5-{{RUN}}\",\n  \"name\": {\n    \"en\": \"Test Barcelona Home Jersey {{run}}\",\n    \"ar\": \"قميص برشلونة للاختبار {{run}}\"\n  },\n  \"description\": {\n    \"en\": \"Breathable match-day jersey.\",\n    \"ar\": \"قميص مريح ليوم المباراة.\"\n  },\n  \"team\": \"Barcelona\",\n  \"brand\": \"Nike\",\n  \"categoryIds\": [\n    \"{{jerseyCategoryId}}\"\n  ],\n  \"badgeIds\": [\n    \"{{badgeId}}\"\n  ],\n  \"variants\": [\n    {\n      \"size\": \"S\"\n    }\n  ],\n  \"price\": 250,\n  \"originalPrice\": 300,\n  \"attributes\": {\n    \"colorFamily\": \"red\",\n    \"material\": \"Polyester\"\n  },\n  \"customization\": {\n    \"nameNumber\": {\n      \"enabled\": true,\n      \"price\": 25\n    }\n  },\n  \"stockQuantity\": 50\n}"
+            }
+          }
+        },
+        {
+          "name": "Client-supplied image URLs are ignored",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.text() ? pm.response.json() : {};",
+                  "const status = (c) => pm.test(`status ${c}`, () => pm.response.to.have.status(c));",
+                  "const code = (c) => pm.test(`error code ${c}`, () => pm.expect(body.error && body.error.code).to.eql(c));",
+                  "const v = (k) => pm.variables.get(k);",
+                  "const ids = () => (body.data || []).map(p => p.id);",
+                  "status(201);",
+                  "pm.test('no images stored', () => pm.expect(body.data.images).to.eql([]));",
+                  "pm.collectionVariables.set('urlProductId', body.data.id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-CSRF-Token",
+                "value": "{{adminCsrf}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/admin/products",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "admin",
+                "products"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"type\": \"jersey\",\n  \"status\": \"draft\",\n  \"slug\": \"url-{{run}}\",\n  \"sku\": \"TST-URL-{{RUN}}\",\n  \"name\": {\n    \"en\": \"Test Barcelona Home Jersey {{run}}\",\n    \"ar\": \"قميص برشلونة للاختبار {{run}}\"\n  },\n  \"description\": {\n    \"en\": \"Breathable match-day jersey.\",\n    \"ar\": \"قميص مريح ليوم المباراة.\"\n  },\n  \"team\": \"Barcelona\",\n  \"brand\": \"Nike\",\n  \"categoryIds\": [\n    \"{{jerseyCategoryId}}\"\n  ],\n  \"badgeIds\": [\n    \"{{badgeId}}\"\n  ],\n  \"variants\": [\n    {\n      \"size\": \"S\"\n    }\n  ],\n  \"price\": 250,\n  \"originalPrice\": 300,\n  \"attributes\": {\n    \"colorFamily\": \"red\",\n    \"material\": \"Polyester\"\n  },\n  \"customization\": {\n    \"nameNumber\": {\n      \"enabled\": true,\n      \"price\": 25\n    }\n  },\n  \"stockQuantity\": 50,\n  \"images\": [\n    {\n      \"url\": \"https://example.com/x.png\",\n      \"publicId\": \"x\"\n    }\n  ]\n}"
+            }
+          }
+        },
+        {
+          "name": "Delete that product",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.text() ? pm.response.json() : {};",
+                  "const status = (c) => pm.test(`status ${c}`, () => pm.response.to.have.status(c));",
+                  "const code = (c) => pm.test(`error code ${c}`, () => pm.expect(body.error && body.error.code).to.eql(c));",
+                  "const v = (k) => pm.variables.get(k);",
+                  "const ids = () => (body.data || []).map(p => p.id);",
+                  "status(204);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "X-CSRF-Token",
+                "value": "{{adminCsrf}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/admin/products/{{urlProductId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "admin",
+                "products",
+                "{{urlProductId}}"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Create shoe with images (multipart, active)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.text() ? pm.response.json() : {};",
+                  "const status = (c) => pm.test(`status ${c}`, () => pm.response.to.have.status(c));",
+                  "const code = (c) => pm.test(`error code ${c}`, () => pm.expect(body.error && body.error.code).to.eql(c));",
+                  "const v = (k) => pm.variables.get(k);",
+                  "const ids = () => (body.data || []).map(p => p.id);",
+                  "status(201);",
+                  "const p = body.data; pm.collectionVariables.set('shoeId', p.id);",
+                  "pm.test('active with 2 images', () => { pm.expect(p.status).to.eql('active'); pm.expect(p.images).to.have.length(2); });",
+                  "pm.test('Cloudinary https URL + public ID stored', () => p.images.forEach(i => { pm.expect(i.url).to.match(/^https:\\/\\//); pm.expect(i.publicId).to.match(/\\/products\\//); }));",
+                  "pm.test('no base64 / secret in response', () => { pm.expect(pm.response.text()).to.not.match(/base64|data:image|api_secret/i); });",
+                  "pm.test('order of files kept', () => pm.expect(p.images[0].width).to.be.a('number'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-CSRF-Token",
+                "value": "{{adminCsrf}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/admin/products",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "admin",
+                "products"
+              ]
+            },
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "data",
+                  "type": "text",
+                  "value": "{\"type\": \"shoe\", \"status\": \"active\", \"slug\": \"test-runner-shoe-{{run}}\", \"sku\": \"TST-S-{{RUN}}\", \"name\": {\"en\": \"Test Runner Shoe {{run}}\", \"ar\": \"حذاء جري للاختبار {{run}}\"}, \"brand\": \"Adidas\", \"categoryIds\": [\"{{shoeCategoryId}}\"], \"variants\": [{\"size\": \"40\"}, {\"size\": \"41\"}, {\"size\": \"42\"}], \"price\": 400, \"attributes\": {\"colorFamily\": \"black\"}}"
+                },
+                {
+                  "key": "images",
+                  "type": "file",
+                  "src": "fixtures/product-front.png"
+                },
+                {
+                  "key": "images",
+                  "type": "file",
+                  "src": "fixtures/product-side.jpg"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Create with a non-image file → 400",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.text() ? pm.response.json() : {};",
+                  "const status = (c) => pm.test(`status ${c}`, () => pm.response.to.have.status(c));",
+                  "const code = (c) => pm.test(`error code ${c}`, () => pm.expect(body.error && body.error.code).to.eql(c));",
+                  "const v = (k) => pm.variables.get(k);",
+                  "const ids = () => (body.data || []).map(p => p.id);",
+                  "status(400);",
+                  "code('INVALID_IMAGE');",
+                  "pm.test('names the file', () => pm.expect(body.error.details[0].file).to.eql('not-an-image.png'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-CSRF-Token",
+                "value": "{{adminCsrf}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/admin/products",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "admin",
+                "products"
+              ]
+            },
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "data",
+                  "type": "text",
+                  "value": "{\"type\": \"shoe\", \"status\": \"active\", \"slug\": \"bad-shoe-{{run}}\", \"sku\": \"TST-BADS-{{RUN}}\", \"name\": {\"en\": \"Test Runner Shoe {{run}}\", \"ar\": \"حذاء جري للاختبار {{run}}\"}, \"brand\": \"Adidas\", \"categoryIds\": [\"{{shoeCategoryId}}\"], \"variants\": [{\"size\": \"40\"}, {\"size\": \"41\"}, {\"size\": \"42\"}], \"price\": 400, \"attributes\": {\"colorFamily\": \"black\"}}"
+                },
+                {
+                  "key": "images",
+                  "type": "file",
+                  "src": "fixtures/not-an-image.png"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Multipart without data field → 400",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.text() ? pm.response.json() : {};",
+                  "const status = (c) => pm.test(`status ${c}`, () => pm.response.to.have.status(c));",
+                  "const code = (c) => pm.test(`error code ${c}`, () => pm.expect(body.error && body.error.code).to.eql(c));",
+                  "const v = (k) => pm.variables.get(k);",
+                  "const ids = () => (body.data || []).map(p => p.id);",
+                  "status(400);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-CSRF-Token",
+                "value": "{{adminCsrf}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/admin/products",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "admin",
+                "products"
+              ]
+            },
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "images",
+                  "type": "file",
+                  "src": "fixtures/product-front.png"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "2 · Images",
+      "item": [
+        {
+          "name": "Add 2 images to jersey",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.text() ? pm.response.json() : {};",
+                  "const status = (c) => pm.test(`status ${c}`, () => pm.response.to.have.status(c));",
+                  "const code = (c) => pm.test(`error code ${c}`, () => pm.expect(body.error && body.error.code).to.eql(c));",
+                  "const v = (k) => pm.variables.get(k);",
+                  "const ids = () => (body.data || []).map(p => p.id);",
+                  "status(201);",
+                  "const im = body.data.images; pm.test('2 images', () => pm.expect(im).to.have.length(2));",
+                  "pm.collectionVariables.set('img1', im[0].publicId); pm.collectionVariables.set('img2', im[1].publicId);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-CSRF-Token",
+                "value": "{{adminCsrf}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/admin/products/{{jerseyId}}/images",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "admin",
+                "products",
+                "{{jerseyId}}",
+                "images"
+              ]
+            },
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "images",
+                  "type": "file",
+                  "src": "fixtures/product-front.png"
+                },
+                {
+                  "key": "images",
+                  "type": "file",
+                  "src": "fixtures/product-back.png"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Add a non-image → 400",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.text() ? pm.response.json() : {};",
+                  "const status = (c) => pm.test(`status ${c}`, () => pm.response.to.have.status(c));",
+                  "const code = (c) => pm.test(`error code ${c}`, () => pm.expect(body.error && body.error.code).to.eql(c));",
+                  "const v = (k) => pm.variables.get(k);",
+                  "const ids = () => (body.data || []).map(p => p.id);",
+                  "status(400);",
+                  "code('INVALID_IMAGE');"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-CSRF-Token",
+                "value": "{{adminCsrf}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/admin/products/{{jerseyId}}/images",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "admin",
+                "products",
+                "{{jerseyId}}",
+                "images"
+              ]
+            },
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "images",
+                  "type": "file",
+                  "src": "fixtures/not-an-image.png"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Reorder images (second becomes main)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.text() ? pm.response.json() : {};",
+                  "const status = (c) => pm.test(`status ${c}`, () => pm.response.to.have.status(c));",
+                  "const code = (c) => pm.test(`error code ${c}`, () => pm.expect(body.error && body.error.code).to.eql(c));",
+                  "const v = (k) => pm.variables.get(k);",
+                  "const ids = () => (body.data || []).map(p => p.id);",
+                  "status(200);",
+                  "pm.test('new order', () => pm.expect(body.data.images.map(i => i.publicId)).to.eql([v('img2'), v('img1')]));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "X-CSRF-Token",
+                "value": "{{adminCsrf}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/admin/products/{{jerseyId}}/images/order",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "admin",
+                "products",
+                "{{jerseyId}}",
+                "images",
+                "order"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"publicIds\": [\n    \"{{img2}}\",\n    \"{{img1}}\"\n  ]\n}"
+            }
+          }
+        },
+        {
+          "name": "Reorder with a missing image → 400",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.text() ? pm.response.json() : {};",
+                  "const status = (c) => pm.test(`status ${c}`, () => pm.response.to.have.status(c));",
+                  "const code = (c) => pm.test(`error code ${c}`, () => pm.expect(body.error && body.error.code).to.eql(c));",
+                  "const v = (k) => pm.variables.get(k);",
+                  "const ids = () => (body.data || []).map(p => p.id);",
+                  "status(400);",
+                  "code('IMAGE_ORDER_MISMATCH');"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "X-CSRF-Token",
+                "value": "{{adminCsrf}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/admin/products/{{jerseyId}}/images/order",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "admin",
+                "products",
+                "{{jerseyId}}",
+                "images",
+                "order"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"publicIds\": [\n    \"{{img2}}\"\n  ]\n}"
+            }
+          }
+        },
+        {
+          "name": "Replace an image",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.text() ? pm.response.json() : {};",
+                  "const status = (c) => pm.test(`status ${c}`, () => pm.response.to.have.status(c));",
+                  "const code = (c) => pm.test(`error code ${c}`, () => pm.expect(body.error && body.error.code).to.eql(c));",
+                  "const v = (k) => pm.variables.get(k);",
+                  "const ids = () => (body.data || []).map(p => p.id);",
+                  "status(200);",
+                  "const ps = body.data.images.map(i => i.publicId);",
+                  "pm.test('old image gone, new one in the same position', () => { pm.expect(ps).to.not.include(v('img1')); pm.expect(ps[0]).to.eql(v('img2')); pm.expect(ps).to.have.length(2); });",
+                  "pm.collectionVariables.set('img3', ps[1]);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "X-CSRF-Token",
+                "value": "{{adminCsrf}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/admin/products/{{jerseyId}}/images",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "admin",
+                "products",
+                "{{jerseyId}}",
+                "images"
+              ]
+            },
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "publicId",
+                  "type": "text",
+                  "value": "{{img1}}"
+                },
+                {
+                  "key": "image",
+                  "type": "file",
+                  "src": "fixtures/product-side.jpg"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Replace an image that is not on the product → 404",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.text() ? pm.response.json() : {};",
+                  "const status = (c) => pm.test(`status ${c}`, () => pm.response.to.have.status(c));",
+                  "const code = (c) => pm.test(`error code ${c}`, () => pm.expect(body.error && body.error.code).to.eql(c));",
+                  "const v = (k) => pm.variables.get(k);",
+                  "const ids = () => (body.data || []).map(p => p.id);",
+                  "status(404);",
+                  "code('IMAGE_NOT_FOUND');"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "X-CSRF-Token",
+                "value": "{{adminCsrf}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/admin/products/{{jerseyId}}/images",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "admin",
+                "products",
+                "{{jerseyId}}",
+                "images"
+              ]
+            },
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "publicId",
+                  "type": "text",
+                  "value": "{{img1}}"
+                },
+                {
+                  "key": "image",
+                  "type": "file",
+                  "src": "fixtures/product-side.jpg"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Remove an image",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.text() ? pm.response.json() : {};",
+                  "const status = (c) => pm.test(`status ${c}`, () => pm.response.to.have.status(c));",
+                  "const code = (c) => pm.test(`error code ${c}`, () => pm.expect(body.error && body.error.code).to.eql(c));",
+                  "const v = (k) => pm.variables.get(k);",
+                  "const ids = () => (body.data || []).map(p => p.id);",
+                  "status(200);",
+                  "pm.test('one image left', () => pm.expect(body.data.images.map(i => i.publicId)).to.eql([v('img2')]));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "X-CSRF-Token",
+                "value": "{{adminCsrf}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/admin/products/{{jerseyId}}/images?publicId={{img3}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "admin",
+                "products",
+                "{{jerseyId}}",
+                "images"
+              ],
+              "query": [
+                {
+                  "key": "publicId",
+                  "value": "{{img3}}"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Publish jersey (status active)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.text() ? pm.response.json() : {};",
+                  "const status = (c) => pm.test(`status ${c}`, () => pm.response.to.have.status(c));",
+                  "const code = (c) => pm.test(`error code ${c}`, () => pm.expect(body.error && body.error.code).to.eql(c));",
+                  "const v = (k) => pm.variables.get(k);",
+                  "const ids = () => (body.data || []).map(p => p.id);",
+                  "status(200);",
+                  "pm.test('active', () => pm.expect(body.data.status).to.eql('active'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "X-CSRF-Token",
+                "value": "{{adminCsrf}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/admin/products/{{jerseyId}}/status",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "admin",
+                "products",
+                "{{jerseyId}}",
+                "status"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"active\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Remove the last image of an active product → 409",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.text() ? pm.response.json() : {};",
+                  "const status = (c) => pm.test(`status ${c}`, () => pm.response.to.have.status(c));",
+                  "const code = (c) => pm.test(`error code ${c}`, () => pm.expect(body.error && body.error.code).to.eql(c));",
+                  "const v = (k) => pm.variables.get(k);",
+                  "const ids = () => (body.data || []).map(p => p.id);",
+                  "status(409);",
+                  "code('LAST_IMAGE');"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "X-CSRF-Token",
+                "value": "{{adminCsrf}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/admin/products/{{jerseyId}}/images?publicId={{img2}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "admin",
+                "products",
+                "{{jerseyId}}",
+                "images"
+              ],
+              "query": [
+                {
+                  "key": "publicId",
+                  "value": "{{img2}}"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "3 · Update & availability",
+      "item": [
+        {
+          "name": "Update price only (other fields kept)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.text() ? pm.response.json() : {};",
+                  "const status = (c) => pm.test(`status ${c}`, () => pm.response.to.have.status(c));",
+                  "const code = (c) => pm.test(`error code ${c}`, () => pm.expect(body.error && body.error.code).to.eql(c));",
+                  "const v = (k) => pm.variables.get(k);",
+                  "const ids = () => (body.data || []).map(p => p.id);",
+                  "status(200);",
+                  "const p = body.data;",
+                  "pm.test('price changed', () => pm.expect(p.price).to.eql(260));",
+                  "pm.test('status, categories, badges, images, options, sizes unchanged', () => { pm.expect(p.status).to.eql('active'); pm.expect(p.categoryIds).to.eql([v('jerseyCategoryId')]); pm.expect(p.badgeIds).to.eql([v('badgeId')]); pm.expect(p.images).to.have.length(1); pm.expect(p.customization.nameNumber.enabled).to.be.true; pm.expect(p.variants).to.have.length(3); pm.expect(p.originalPrice).to.eql(300); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "X-CSRF-Token",
+                "value": "{{adminCsrf}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/admin/products/{{jerseyId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "admin",
+                "products",
+                "{{jerseyId}}"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"price\": 260\n}"
+            }
+          }
+        },
+        {
+          "name": "Enable shorts (other options kept)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.text() ? pm.response.json() : {};",
+                  "const status = (c) => pm.test(`status ${c}`, () => pm.response.to.have.status(c));",
+                  "const code = (c) => pm.test(`error code ${c}`, () => pm.expect(body.error && body.error.code).to.eql(c));",
+                  "const v = (k) => pm.variables.get(k);",
+                  "const ids = () => (body.data || []).map(p => p.id);",
+                  "status(200);",
+                  "pm.test('shorts on, name & number still on', () => { pm.expect(body.data.customization.shorts).to.eql({ enabled: true, price: 30 }); pm.expect(body.data.customization.nameNumber.enabled).to.be.true; });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "X-CSRF-Token",
+                "value": "{{adminCsrf}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/admin/products/{{jerseyId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "admin",
+                "products",
+                "{{jerseyId}}"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"customization\": {\n    \"shorts\": {\n      \"enabled\": true,\n      \"price\": 30\n    }\n  }\n}"
+            }
+          }
+        },
+        {
+          "name": "\"Was\" price below price → 400",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.text() ? pm.response.json() : {};",
+                  "const status = (c) => pm.test(`status ${c}`, () => pm.response.to.have.status(c));",
+                  "const code = (c) => pm.test(`error code ${c}`, () => pm.expect(body.error && body.error.code).to.eql(c));",
+                  "const v = (k) => pm.variables.get(k);",
+                  "const ids = () => (body.data || []).map(p => p.id);",
+                  "status(400);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "X-CSRF-Token",
+                "value": "{{adminCsrf}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/admin/products/{{jerseyId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "admin",
+                "products",
+                "{{jerseyId}}"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"originalPrice\": 100\n}"
+            }
+          }
+        },
+        {
+          "name": "Clear \"was\" price (null)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.text() ? pm.response.json() : {};",
+                  "const status = (c) => pm.test(`status ${c}`, () => pm.response.to.have.status(c));",
+                  "const code = (c) => pm.test(`error code ${c}`, () => pm.expect(body.error && body.error.code).to.eql(c));",
+                  "const v = (k) => pm.variables.get(k);",
+                  "const ids = () => (body.data || []).map(p => p.id);",
+                  "status(200);",
+                  "pm.test('removed', () => pm.expect(body.data).to.not.have.property('originalPrice'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "X-CSRF-Token",
+                "value": "{{adminCsrf}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/admin/products/{{jerseyId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "admin",
+                "products",
+                "{{jerseyId}}"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"originalPrice\": null\n}"
+            }
+          }
+        },
+        {
+          "name": "Slug of another product → 409",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.text() ? pm.response.json() : {};",
+                  "const status = (c) => pm.test(`status ${c}`, () => pm.response.to.have.status(c));",
+                  "const code = (c) => pm.test(`error code ${c}`, () => pm.expect(body.error && body.error.code).to.eql(c));",
+                  "const v = (k) => pm.variables.get(k);",
+                  "const ids = () => (body.data || []).map(p => p.id);",
+                  "status(409);",
+                  "code('SLUG_TAKEN');"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "X-CSRF-Token",
+                "value": "{{adminCsrf}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/admin/products/{{jerseyId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "admin",
+                "products",
+                "{{jerseyId}}"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"slug\": \"test-runner-shoe-{{run}}\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Shorts on a shoe → 400",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.text() ? pm.response.json() : {};",
+                  "const status = (c) => pm.test(`status ${c}`, () => pm.response.to.have.status(c));",
+                  "const code = (c) => pm.test(`error code ${c}`, () => pm.expect(body.error && body.error.code).to.eql(c));",
+                  "const v = (k) => pm.variables.get(k);",
+                  "const ids = () => (body.data || []).map(p => p.id);",
+                  "status(400);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "X-CSRF-Token",
+                "value": "{{adminCsrf}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/admin/products/{{shoeId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "admin",
+                "products",
+                "{{shoeId}}"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"customization\": {\n    \"shorts\": {\n      \"enabled\": true,\n      \"price\": 20\n    }\n  }\n}"
+            }
+          }
+        },
+        {
+          "name": "Empty update → 400",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.text() ? pm.response.json() : {};",
+                  "const status = (c) => pm.test(`status ${c}`, () => pm.response.to.have.status(c));",
+                  "const code = (c) => pm.test(`error code ${c}`, () => pm.expect(body.error && body.error.code).to.eql(c));",
+                  "const v = (k) => pm.variables.get(k);",
+                  "const ids = () => (body.data || []).map(p => p.id);",
+                  "status(400);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "X-CSRF-Token",
+                "value": "{{adminCsrf}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/admin/products/{{jerseyId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "admin",
+                "products",
+                "{{jerseyId}}"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}"
+            }
+          }
+        },
+        {
+          "name": "Size M unavailable",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.text() ? pm.response.json() : {};",
+                  "const status = (c) => pm.test(`status ${c}`, () => pm.response.to.have.status(c));",
+                  "const code = (c) => pm.test(`error code ${c}`, () => pm.expect(body.error && body.error.code).to.eql(c));",
+                  "const v = (k) => pm.variables.get(k);",
+                  "const ids = () => (body.data || []).map(p => p.id);",
+                  "status(200);",
+                  "pm.test('M off, S and L on', () => { const a = Object.fromEntries(body.data.variants.map(x => [x.size, x.isAvailable])); pm.expect(a).to.eql({ S: true, M: false, L: true }); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "X-CSRF-Token",
+                "value": "{{adminCsrf}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/admin/products/{{jerseyId}}/variants/M",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "admin",
+                "products",
+                "{{jerseyId}}",
+                "variants",
+                "M"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"isAvailable\": false\n}"
+            }
+          }
+        },
+        {
+          "name": "Unknown size → 404",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.text() ? pm.response.json() : {};",
+                  "const status = (c) => pm.test(`status ${c}`, () => pm.response.to.have.status(c));",
+                  "const code = (c) => pm.test(`error code ${c}`, () => pm.expect(body.error && body.error.code).to.eql(c));",
+                  "const v = (k) => pm.variables.get(k);",
+                  "const ids = () => (body.data || []).map(p => p.id);",
+                  "status(404);",
+                  "code('VARIANT_NOT_FOUND');"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "X-CSRF-Token",
+                "value": "{{adminCsrf}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/admin/products/{{jerseyId}}/variants/XXL",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "admin",
+                "products",
+                "{{jerseyId}}",
+                "variants",
+                "XXL"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"isAvailable\": false\n}"
+            }
+          }
+        },
+        {
+          "name": "Update unknown product → 404",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.text() ? pm.response.json() : {};",
+                  "const status = (c) => pm.test(`status ${c}`, () => pm.response.to.have.status(c));",
+                  "const code = (c) => pm.test(`error code ${c}`, () => pm.expect(body.error && body.error.code).to.eql(c));",
+                  "const v = (k) => pm.variables.get(k);",
+                  "const ids = () => (body.data || []).map(p => p.id);",
+                  "status(404);",
+                  "code('PRODUCT_NOT_FOUND');"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "X-CSRF-Token",
+                "value": "{{adminCsrf}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/admin/products/0123456789abcdef01234567",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "admin",
+                "products",
+                "0123456789abcdef01234567"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"price\": 1\n}"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "4 · Storefront: filters, search, sort, pagination, block",
+      "item": [
+        {
+          "name": "Public list (this run's products)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.text() ? pm.response.json() : {};",
+                  "const status = (c) => pm.test(`status ${c}`, () => pm.response.to.have.status(c));",
+                  "const code = (c) => pm.test(`error code ${c}`, () => pm.expect(body.error && body.error.code).to.eql(c));",
+                  "const v = (k) => pm.variables.get(k);",
+                  "const ids = () => (body.data || []).map(p => p.id);",
+                  "status(200);",
+                  "pm.test('both active products', () => pm.expect(ids()).to.have.members([v('jerseyId'), v('shoeId')]));",
+                  "pm.test('pagination', () => pm.expect(body.pagination).to.eql({ page: 1, limit: 24, total: 2, totalPages: 1 }));",
+                  "const j = body.data.find(p => p.id === v('jerseyId'));",
+                  "pm.test('card: main image, available sizes, active badge, no description', () => { pm.expect(j.image).to.match(/^https:/); pm.expect(j.availableSizes).to.eql(['S','L']); pm.expect(j.badges.map(b => b.id)).to.eql([v('badgeId')]); pm.expect(j).to.not.have.property('description'); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/products?q={{run}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "products"
+              ],
+              "query": [
+                {
+                  "key": "q",
+                  "value": "{{run}}"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Filter type=jersey",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.text() ? pm.response.json() : {};",
+                  "const status = (c) => pm.test(`status ${c}`, () => pm.response.to.have.status(c));",
+                  "const code = (c) => pm.test(`error code ${c}`, () => pm.expect(body.error && body.error.code).to.eql(c));",
+                  "const v = (k) => pm.variables.get(k);",
+                  "const ids = () => (body.data || []).map(p => p.id);",
+                  "status(200);",
+                  "pm.test('jersey only', () => pm.expect(ids()).to.eql([v('jerseyId')]));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/products?q={{run}}&type=jersey",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "products"
+              ],
+              "query": [
+                {
+                  "key": "q",
+                  "value": "{{run}}"
+                },
+                {
+                  "key": "type",
+                  "value": "jersey"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Filter type=shoe",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.text() ? pm.response.json() : {};",
+                  "const status = (c) => pm.test(`status ${c}`, () => pm.response.to.have.status(c));",
+                  "const code = (c) => pm.test(`error code ${c}`, () => pm.expect(body.error && body.error.code).to.eql(c));",
+                  "const v = (k) => pm.variables.get(k);",
+                  "const ids = () => (body.data || []).map(p => p.id);",
+                  "status(200);",
+                  "pm.test('shoe only', () => pm.expect(ids()).to.eql([v('shoeId')]));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/products?q={{run}}&type=shoe",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "products"
+              ],
+              "query": [
+                {
+                  "key": "q",
+                  "value": "{{run}}"
+                },
+                {
+                  "key": "type",
+                  "value": "shoe"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Filter by category slug",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.text() ? pm.response.json() : {};",
+                  "const status = (c) => pm.test(`status ${c}`, () => pm.response.to.have.status(c));",
+                  "const code = (c) => pm.test(`error code ${c}`, () => pm.expect(body.error && body.error.code).to.eql(c));",
+                  "const v = (k) => pm.variables.get(k);",
+                  "const ids = () => (body.data || []).map(p => p.id);",
+                  "status(200);",
+                  "pm.test('jersey', () => pm.expect(ids()).to.eql([v('jerseyId')]));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/products?q={{run}}&category={{jerseyCategorySlug}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "products"
+              ],
+              "query": [
+                {
+                  "key": "q",
+                  "value": "{{run}}"
+                },
+                {
+                  "key": "category",
+                  "value": "{{jerseyCategorySlug}}"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Filter by category ID",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.text() ? pm.response.json() : {};",
+                  "const status = (c) => pm.test(`status ${c}`, () => pm.response.to.have.status(c));",
+                  "const code = (c) => pm.test(`error code ${c}`, () => pm.expect(body.error && body.error.code).to.eql(c));",
+                  "const v = (k) => pm.variables.get(k);",
+                  "const ids = () => (body.data || []).map(p => p.id);",
+                  "status(200);",
+                  "pm.test('shoe', () => pm.expect(ids()).to.eql([v('shoeId')]));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/products?q={{run}}&category={{shoeCategoryId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "products"
+              ],
+              "query": [
+                {
+                  "key": "q",
+                  "value": "{{run}}"
+                },
+                {
+                  "key": "category",
+                  "value": "{{shoeCategoryId}}"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Filter by unknown category → empty",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.text() ? pm.response.json() : {};",
+                  "const status = (c) => pm.test(`status ${c}`, () => pm.response.to.have.status(c));",
+                  "const code = (c) => pm.test(`error code ${c}`, () => pm.expect(body.error && body.error.code).to.eql(c));",
+                  "const v = (k) => pm.variables.get(k);",
+                  "const ids = () => (body.data || []).map(p => p.id);",
+                  "status(200);",
+                  "pm.test('empty', () => pm.expect(body.pagination.total).to.eql(0));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/products?q={{run}}&category=no-such-category",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "products"
+              ],
+              "query": [
+                {
+                  "key": "q",
+                  "value": "{{run}}"
+                },
+                {
+                  "key": "category",
+                  "value": "no-such-category"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Filter brand (case-insensitive)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.text() ? pm.response.json() : {};",
+                  "const status = (c) => pm.test(`status ${c}`, () => pm.response.to.have.status(c));",
+                  "const code = (c) => pm.test(`error code ${c}`, () => pm.expect(body.error && body.error.code).to.eql(c));",
+                  "const v = (k) => pm.variables.get(k);",
+                  "const ids = () => (body.data || []).map(p => p.id);",
+                  "status(200);",
+                  "pm.test('shoe', () => pm.expect(ids()).to.eql([v('shoeId')]));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/products?q={{run}}&brands=adidas",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "products"
+              ],
+              "query": [
+                {
+                  "key": "q",
+                  "value": "{{run}}"
+                },
+                {
+                  "key": "brands",
+                  "value": "adidas"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Filter team",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.text() ? pm.response.json() : {};",
+                  "const status = (c) => pm.test(`status ${c}`, () => pm.response.to.have.status(c));",
+                  "const code = (c) => pm.test(`error code ${c}`, () => pm.expect(body.error && body.error.code).to.eql(c));",
+                  "const v = (k) => pm.variables.get(k);",
+                  "const ids = () => (body.data || []).map(p => p.id);",
+                  "status(200);",
+                  "pm.test('jersey', () => pm.expect(ids()).to.eql([v('jerseyId')]));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/products?q={{run}}&teams=Barcelona,Real%20Madrid",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "products"
+              ],
+              "query": [
+                {
+                  "key": "q",
+                  "value": "{{run}}"
+                },
+                {
+                  "key": "teams",
+                  "value": "Barcelona,Real%20Madrid"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Filter size M (unavailable) → none",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.text() ? pm.response.json() : {};",
+                  "const status = (c) => pm.test(`status ${c}`, () => pm.response.to.have.status(c));",
+                  "const code = (c) => pm.test(`error code ${c}`, () => pm.expect(body.error && body.error.code).to.eql(c));",
+                  "const v = (k) => pm.variables.get(k);",
+                  "const ids = () => (body.data || []).map(p => p.id);",
+                  "status(200);",
+                  "pm.test('none', () => pm.expect(body.data).to.have.length(0));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/products?q={{run}}&sizes=M",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "products"
+              ],
+              "query": [
+                {
+                  "key": "q",
+                  "value": "{{run}}"
+                },
+                {
+                  "key": "sizes",
+                  "value": "M"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Filter sizes S,41",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.text() ? pm.response.json() : {};",
+                  "const status = (c) => pm.test(`status ${c}`, () => pm.response.to.have.status(c));",
+                  "const code = (c) => pm.test(`error code ${c}`, () => pm.expect(body.error && body.error.code).to.eql(c));",
+                  "const v = (k) => pm.variables.get(k);",
+                  "const ids = () => (body.data || []).map(p => p.id);",
+                  "status(200);",
+                  "pm.test('both', () => pm.expect(ids()).to.have.length(2));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/products?q={{run}}&sizes=S,41",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "products"
+              ],
+              "query": [
+                {
+                  "key": "q",
+                  "value": "{{run}}"
+                },
+                {
+                  "key": "sizes",
+                  "value": "S,41"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Filter price 300–500",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.text() ? pm.response.json() : {};",
+                  "const status = (c) => pm.test(`status ${c}`, () => pm.response.to.have.status(c));",
+                  "const code = (c) => pm.test(`error code ${c}`, () => pm.expect(body.error && body.error.code).to.eql(c));",
+                  "const v = (k) => pm.variables.get(k);",
+                  "const ids = () => (body.data || []).map(p => p.id);",
+                  "status(200);",
+                  "pm.test('shoe (400)', () => pm.expect(ids()).to.eql([v('shoeId')]));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/products?q={{run}}&minPrice=300&maxPrice=500",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "products"
+              ],
+              "query": [
+                {
+                  "key": "q",
+                  "value": "{{run}}"
+                },
+                {
+                  "key": "minPrice",
+                  "value": "300"
+                },
+                {
+                  "key": "maxPrice",
+                  "value": "500"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Filter colour",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.text() ? pm.response.json() : {};",
+                  "const status = (c) => pm.test(`status ${c}`, () => pm.response.to.have.status(c));",
+                  "const code = (c) => pm.test(`error code ${c}`, () => pm.expect(body.error && body.error.code).to.eql(c));",
+                  "const v = (k) => pm.variables.get(k);",
+                  "const ids = () => (body.data || []).map(p => p.id);",
+                  "status(200);",
+                  "pm.test('jersey', () => pm.expect(ids()).to.eql([v('jerseyId')]));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/products?q={{run}}&colors=red",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "products"
+              ],
+              "query": [
+                {
+                  "key": "q",
+                  "value": "{{run}}"
+                },
+                {
+                  "key": "colors",
+                  "value": "red"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Search partial word",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.text() ? pm.response.json() : {};",
+                  "const status = (c) => pm.test(`status ${c}`, () => pm.response.to.have.status(c));",
+                  "const code = (c) => pm.test(`error code ${c}`, () => pm.expect(body.error && body.error.code).to.eql(c));",
+                  "const v = (k) => pm.variables.get(k);",
+                  "const ids = () => (body.data || []).map(p => p.id);",
+                  "status(200);",
+                  "pm.test('jersey found', () => pm.expect(ids()).to.include(v('jerseyId')));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/products?q=barcel&limit=100",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "products"
+              ],
+              "query": [
+                {
+                  "key": "q",
+                  "value": "barcel"
+                },
+                {
+                  "key": "limit",
+                  "value": "100"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Search Arabic",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.text() ? pm.response.json() : {};",
+                  "const status = (c) => pm.test(`status ${c}`, () => pm.response.to.have.status(c));",
+                  "const code = (c) => pm.test(`error code ${c}`, () => pm.expect(body.error && body.error.code).to.eql(c));",
+                  "const v = (k) => pm.variables.get(k);",
+                  "const ids = () => (body.data || []).map(p => p.id);",
+                  "status(200);",
+                  "pm.test('shoe found', () => pm.expect(ids()).to.include(v('shoeId')));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/products?q=%D8%AD%D8%B0%D8%A7%D8%A1%20%D8%AC%D8%B1%D9%8A&limit=100",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "products"
+              ],
+              "query": [
+                {
+                  "key": "q",
+                  "value": "%D8%AD%D8%B0%D8%A7%D8%A1%20%D8%AC%D8%B1%D9%8A"
+                },
+                {
+                  "key": "limit",
+                  "value": "100"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Sort price ascending",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.text() ? pm.response.json() : {};",
+                  "const status = (c) => pm.test(`status ${c}`, () => pm.response.to.have.status(c));",
+                  "const code = (c) => pm.test(`error code ${c}`, () => pm.expect(body.error && body.error.code).to.eql(c));",
+                  "const v = (k) => pm.variables.get(k);",
+                  "const ids = () => (body.data || []).map(p => p.id);",
+                  "status(200);",
+                  "pm.test('260 then 400', () => pm.expect(body.data.map(p => p.price)).to.eql([260, 400]));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/products?q={{run}}&sort=price-asc",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "products"
+              ],
+              "query": [
+                {
+                  "key": "q",
+                  "value": "{{run}}"
+                },
+                {
+                  "key": "sort",
+                  "value": "price-asc"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Sort price descending",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.text() ? pm.response.json() : {};",
+                  "const status = (c) => pm.test(`status ${c}`, () => pm.response.to.have.status(c));",
+                  "const code = (c) => pm.test(`error code ${c}`, () => pm.expect(body.error && body.error.code).to.eql(c));",
+                  "const v = (k) => pm.variables.get(k);",
+                  "const ids = () => (body.data || []).map(p => p.id);",
+                  "status(200);",
+                  "pm.test('400 then 260', () => pm.expect(body.data.map(p => p.price)).to.eql([400, 260]));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/products?q={{run}}&sort=price-desc",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "products"
+              ],
+              "query": [
+                {
+                  "key": "q",
+                  "value": "{{run}}"
+                },
+                {
+                  "key": "sort",
+                  "value": "price-desc"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Sort newest",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.text() ? pm.response.json() : {};",
+                  "const status = (c) => pm.test(`status ${c}`, () => pm.response.to.have.status(c));",
+                  "const code = (c) => pm.test(`error code ${c}`, () => pm.expect(body.error && body.error.code).to.eql(c));",
+                  "const v = (k) => pm.variables.get(k);",
+                  "const ids = () => (body.data || []).map(p => p.id);",
+                  "status(200);",
+                  "pm.test('shoe (created later) first', () => pm.expect(ids()).to.eql([v('shoeId'), v('jerseyId')]));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/products?q={{run}}&sort=newest",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "products"
+              ],
+              "query": [
+                {
+                  "key": "q",
+                  "value": "{{run}}"
+                },
+                {
+                  "key": "sort",
+                  "value": "newest"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Pagination page 2 of 2",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.text() ? pm.response.json() : {};",
+                  "const status = (c) => pm.test(`status ${c}`, () => pm.response.to.have.status(c));",
+                  "const code = (c) => pm.test(`error code ${c}`, () => pm.expect(body.error && body.error.code).to.eql(c));",
+                  "const v = (k) => pm.variables.get(k);",
+                  "const ids = () => (body.data || []).map(p => p.id);",
+                  "status(200);",
+                  "pm.test('second item', () => pm.expect(ids()).to.eql([v('shoeId')]));",
+                  "pm.test('meta', () => pm.expect(body.pagination).to.eql({ page: 2, limit: 1, total: 2, totalPages: 2 }));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/products?q={{run}}&sort=price-asc&limit=1&page=2",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "products"
+              ],
+              "query": [
+                {
+                  "key": "q",
+                  "value": "{{run}}"
+                },
+                {
+                  "key": "sort",
+                  "value": "price-asc"
+                },
+                {
+                  "key": "limit",
+                  "value": "1"
+                },
+                {
+                  "key": "page",
+                  "value": "2"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Invalid query → 400",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.text() ? pm.response.json() : {};",
+                  "const status = (c) => pm.test(`status ${c}`, () => pm.response.to.have.status(c));",
+                  "const code = (c) => pm.test(`error code ${c}`, () => pm.expect(body.error && body.error.code).to.eql(c));",
+                  "const v = (k) => pm.variables.get(k);",
+                  "const ids = () => (body.data || []).map(p => p.id);",
+                  "status(400);",
+                  "code('VALIDATION_ERROR');",
+                  "pm.test('limit, sort and price range reported', () => { const p = body.error.details.map(d => d.path); ['limit','sort','maxPrice'].forEach(f => pm.expect(p).to.include(f)); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/products?minPrice=500&maxPrice=100&limit=1000&sort=cheap",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "products"
+              ],
+              "query": [
+                {
+                  "key": "minPrice",
+                  "value": "500"
+                },
+                {
+                  "key": "maxPrice",
+                  "value": "100"
+                },
+                {
+                  "key": "limit",
+                  "value": "1000"
+                },
+                {
+                  "key": "sort",
+                  "value": "cheap"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Public product by ID",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.text() ? pm.response.json() : {};",
+                  "const status = (c) => pm.test(`status ${c}`, () => pm.response.to.have.status(c));",
+                  "const code = (c) => pm.test(`error code ${c}`, () => pm.expect(body.error && body.error.code).to.eql(c));",
+                  "const v = (k) => pm.variables.get(k);",
+                  "const ids = () => (body.data || []).map(p => p.id);",
+                  "status(200);",
+                  "pm.test('categories and badges resolved', () => { pm.expect(body.data.categories[0].slug).to.eql(v('jerseyCategorySlug')); pm.expect(body.data.badges[0].id).to.eql(v('badgeId')); pm.expect(body.data).to.not.have.property('categoryIds'); });",
+                  "pm.test('full bilingual detail', () => pm.expect(body.data.description.ar).to.be.a('string'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/products/{{jerseyId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "products",
+                "{{jerseyId}}"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Public product by slug",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.text() ? pm.response.json() : {};",
+                  "const status = (c) => pm.test(`status ${c}`, () => pm.response.to.have.status(c));",
+                  "const code = (c) => pm.test(`error code ${c}`, () => pm.expect(body.error && body.error.code).to.eql(c));",
+                  "const v = (k) => pm.variables.get(k);",
+                  "const ids = () => (body.data || []).map(p => p.id);",
+                  "status(200);",
+                  "pm.test('same product', () => pm.expect(body.data.id).to.eql(v('jerseyId')));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/products/slug/{{jerseySlug}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "products",
+                "slug",
+                "{{jerseySlug}}"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Public unknown / malformed ID → 404",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.text() ? pm.response.json() : {};",
+                  "const status = (c) => pm.test(`status ${c}`, () => pm.response.to.have.status(c));",
+                  "const code = (c) => pm.test(`error code ${c}`, () => pm.expect(body.error && body.error.code).to.eql(c));",
+                  "const v = (k) => pm.variables.get(k);",
+                  "const ids = () => (body.data || []).map(p => p.id);",
+                  "status(404);",
+                  "code('PRODUCT_NOT_FOUND');"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/products/not-an-id",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "products",
+                "not-an-id"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Block jersey",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.text() ? pm.response.json() : {};",
+                  "const status = (c) => pm.test(`status ${c}`, () => pm.response.to.have.status(c));",
+                  "const code = (c) => pm.test(`error code ${c}`, () => pm.expect(body.error && body.error.code).to.eql(c));",
+                  "const v = (k) => pm.variables.get(k);",
+                  "const ids = () => (body.data || []).map(p => p.id);",
+                  "status(200);",
+                  "pm.test('blocked', () => pm.expect(body.data.status).to.eql('blocked'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "X-CSRF-Token",
+                "value": "{{adminCsrf}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/admin/products/{{jerseyId}}/status",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "admin",
+                "products",
+                "{{jerseyId}}",
+                "status"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"blocked\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Blocked product hidden publicly (ID)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.text() ? pm.response.json() : {};",
+                  "const status = (c) => pm.test(`status ${c}`, () => pm.response.to.have.status(c));",
+                  "const code = (c) => pm.test(`error code ${c}`, () => pm.expect(body.error && body.error.code).to.eql(c));",
+                  "const v = (k) => pm.variables.get(k);",
+                  "const ids = () => (body.data || []).map(p => p.id);",
+                  "status(404);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/products/{{jerseyId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "products",
+                "{{jerseyId}}"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Blocked product hidden publicly (slug)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.text() ? pm.response.json() : {};",
+                  "const status = (c) => pm.test(`status ${c}`, () => pm.response.to.have.status(c));",
+                  "const code = (c) => pm.test(`error code ${c}`, () => pm.expect(body.error && body.error.code).to.eql(c));",
+                  "const v = (k) => pm.variables.get(k);",
+                  "const ids = () => (body.data || []).map(p => p.id);",
+                  "status(404);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/products/slug/{{jerseySlug}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "products",
+                "slug",
+                "{{jerseySlug}}"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Blocked product not listed",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.text() ? pm.response.json() : {};",
+                  "const status = (c) => pm.test(`status ${c}`, () => pm.response.to.have.status(c));",
+                  "const code = (c) => pm.test(`error code ${c}`, () => pm.expect(body.error && body.error.code).to.eql(c));",
+                  "const v = (k) => pm.variables.get(k);",
+                  "const ids = () => (body.data || []).map(p => p.id);",
+                  "status(200);",
+                  "pm.test('only shoe', () => pm.expect(ids()).to.eql([v('shoeId')]));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/products?q={{run}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "products"
+              ],
+              "query": [
+                {
+                  "key": "q",
+                  "value": "{{run}}"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Admin sees blocked product",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.text() ? pm.response.json() : {};",
+                  "const status = (c) => pm.test(`status ${c}`, () => pm.response.to.have.status(c));",
+                  "const code = (c) => pm.test(`error code ${c}`, () => pm.expect(body.error && body.error.code).to.eql(c));",
+                  "const v = (k) => pm.variables.get(k);",
+                  "const ids = () => (body.data || []).map(p => p.id);",
+                  "status(200);",
+                  "pm.test('blocked', () => pm.expect(body.data.status).to.eql('blocked'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/admin/products/{{jerseyId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "admin",
+                "products",
+                "{{jerseyId}}"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Admin by slug",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.text() ? pm.response.json() : {};",
+                  "const status = (c) => pm.test(`status ${c}`, () => pm.response.to.have.status(c));",
+                  "const code = (c) => pm.test(`error code ${c}`, () => pm.expect(body.error && body.error.code).to.eql(c));",
+                  "const v = (k) => pm.variables.get(k);",
+                  "const ids = () => (body.data || []).map(p => p.id);",
+                  "status(200);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/admin/products/slug/{{jerseySlug}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "admin",
+                "products",
+                "slug",
+                "{{jerseySlug}}"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Admin list status=blocked",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.text() ? pm.response.json() : {};",
+                  "const status = (c) => pm.test(`status ${c}`, () => pm.response.to.have.status(c));",
+                  "const code = (c) => pm.test(`error code ${c}`, () => pm.expect(body.error && body.error.code).to.eql(c));",
+                  "const v = (k) => pm.variables.get(k);",
+                  "const ids = () => (body.data || []).map(p => p.id);",
+                  "status(200);",
+                  "pm.test('jersey', () => pm.expect(ids()).to.eql([v('jerseyId')]));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/admin/products?q={{run}}&status=blocked",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "admin",
+                "products"
+              ],
+              "query": [
+                {
+                  "key": "q",
+                  "value": "{{run}}"
+                },
+                {
+                  "key": "status",
+                  "value": "blocked"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Admin search by SKU",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.text() ? pm.response.json() : {};",
+                  "const status = (c) => pm.test(`status ${c}`, () => pm.response.to.have.status(c));",
+                  "const code = (c) => pm.test(`error code ${c}`, () => pm.expect(body.error && body.error.code).to.eql(c));",
+                  "const v = (k) => pm.variables.get(k);",
+                  "const ids = () => (body.data || []).map(p => p.id);",
+                  "status(200);",
+                  "pm.test('shoe', () => pm.expect(ids()).to.eql([v('shoeId')]));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/admin/products?q=TST-S-{{RUN}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "admin",
+                "products"
+              ],
+              "query": [
+                {
+                  "key": "q",
+                  "value": "TST-S-{{RUN}}"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Admin list default newest first, full records",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.text() ? pm.response.json() : {};",
+                  "const status = (c) => pm.test(`status ${c}`, () => pm.response.to.have.status(c));",
+                  "const code = (c) => pm.test(`error code ${c}`, () => pm.expect(body.error && body.error.code).to.eql(c));",
+                  "const v = (k) => pm.variables.get(k);",
+                  "const ids = () => (body.data || []).map(p => p.id);",
+                  "status(200);",
+                  "pm.test('newest first', () => pm.expect(ids()).to.eql([v('shoeId'), v('jerseyId')]));",
+                  "pm.test('full record', () => pm.expect(body.data[0]).to.have.property('variants'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/admin/products?q={{run}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "admin",
+                "products"
+              ],
+              "query": [
+                {
+                  "key": "q",
+                  "value": "{{run}}"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Unblock jersey",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.text() ? pm.response.json() : {};",
+                  "const status = (c) => pm.test(`status ${c}`, () => pm.response.to.have.status(c));",
+                  "const code = (c) => pm.test(`error code ${c}`, () => pm.expect(body.error && body.error.code).to.eql(c));",
+                  "const v = (k) => pm.variables.get(k);",
+                  "const ids = () => (body.data || []).map(p => p.id);",
+                  "status(200);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "X-CSRF-Token",
+                "value": "{{adminCsrf}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/admin/products/{{jerseyId}}/status",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "admin",
+                "products",
+                "{{jerseyId}}",
+                "status"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"active\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Unblocked product public again",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.text() ? pm.response.json() : {};",
+                  "const status = (c) => pm.test(`status ${c}`, () => pm.response.to.have.status(c));",
+                  "const code = (c) => pm.test(`error code ${c}`, () => pm.expect(body.error && body.error.code).to.eql(c));",
+                  "const v = (k) => pm.variables.get(k);",
+                  "const ids = () => (body.data || []).map(p => p.id);",
+                  "status(200);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/products/{{jerseyId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "products",
+                "{{jerseyId}}"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Draft product hidden publicly",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.text() ? pm.response.json() : {};",
+                  "const status = (c) => pm.test(`status ${c}`, () => pm.response.to.have.status(c));",
+                  "const code = (c) => pm.test(`error code ${c}`, () => pm.expect(body.error && body.error.code).to.eql(c));",
+                  "const v = (k) => pm.variables.get(k);",
+                  "const ids = () => (body.data || []).map(p => p.id);",
+                  "status(200);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "X-CSRF-Token",
+                "value": "{{adminCsrf}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/admin/products/{{shoeId}}/status",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "admin",
+                "products",
+                "{{shoeId}}",
+                "status"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"draft\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Draft not public",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.text() ? pm.response.json() : {};",
+                  "const status = (c) => pm.test(`status ${c}`, () => pm.response.to.have.status(c));",
+                  "const code = (c) => pm.test(`error code ${c}`, () => pm.expect(body.error && body.error.code).to.eql(c));",
+                  "const v = (k) => pm.variables.get(k);",
+                  "const ids = () => (body.data || []).map(p => p.id);",
+                  "status(404);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/products/{{shoeId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "products",
+                "{{shoeId}}"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Re-publish shoe",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.text() ? pm.response.json() : {};",
+                  "const status = (c) => pm.test(`status ${c}`, () => pm.response.to.have.status(c));",
+                  "const code = (c) => pm.test(`error code ${c}`, () => pm.expect(body.error && body.error.code).to.eql(c));",
+                  "const v = (k) => pm.variables.get(k);",
+                  "const ids = () => (body.data || []).map(p => p.id);",
+                  "status(200);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "X-CSRF-Token",
+                "value": "{{adminCsrf}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/admin/products/{{shoeId}}/status",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "admin",
+                "products",
+                "{{shoeId}}",
+                "status"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"active\"\n}"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "5 · Authorization",
+      "item": [
+        {
+          "name": "Admin logout",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.text() ? pm.response.json() : {};",
+                  "const status = (c) => pm.test(`status ${c}`, () => pm.response.to.have.status(c));",
+                  "const code = (c) => pm.test(`error code ${c}`, () => pm.expect(body.error && body.error.code).to.eql(c));",
+                  "const v = (k) => pm.variables.get(k);",
+                  "const ids = () => (body.data || []).map(p => p.id);",
+                  "status(204);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-CSRF-Token",
+                "value": "{{adminCsrf}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/admin/auth/logout",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "admin",
+                "auth",
+                "logout"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Create without session → 401",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.text() ? pm.response.json() : {};",
+                  "const status = (c) => pm.test(`status ${c}`, () => pm.response.to.have.status(c));",
+                  "const code = (c) => pm.test(`error code ${c}`, () => pm.expect(body.error && body.error.code).to.eql(c));",
+                  "const v = (k) => pm.variables.get(k);",
+                  "const ids = () => (body.data || []).map(p => p.id);",
+                  "status(401);",
+                  "code('UNAUTHENTICATED');"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/admin/products",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "admin",
+                "products"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"type\": \"jersey\",\n  \"status\": \"draft\",\n  \"slug\": \"test-barcelona-home-jersey-{{run}}\",\n  \"sku\": \"TST-J-{{RUN}}\",\n  \"name\": {\n    \"en\": \"Test Barcelona Home Jersey {{run}}\",\n    \"ar\": \"قميص برشلونة للاختبار {{run}}\"\n  },\n  \"description\": {\n    \"en\": \"Breathable match-day jersey.\",\n    \"ar\": \"قميص مريح ليوم المباراة.\"\n  },\n  \"team\": \"Barcelona\",\n  \"brand\": \"Nike\",\n  \"categoryIds\": [\n    \"{{jerseyCategoryId}}\"\n  ],\n  \"badgeIds\": [\n    \"{{badgeId}}\"\n  ],\n  \"variants\": [\n    {\n      \"size\": \"S\"\n    },\n    {\n      \"size\": \"M\"\n    },\n    {\n      \"size\": \"L\",\n      \"sku\": \"TST-J-{{RUN}}-L\"\n    }\n  ],\n  \"price\": 250,\n  \"originalPrice\": 300,\n  \"attributes\": {\n    \"colorFamily\": \"red\",\n    \"material\": \"Polyester\"\n  },\n  \"customization\": {\n    \"nameNumber\": {\n      \"enabled\": true,\n      \"price\": 25\n    }\n  },\n  \"stockQuantity\": 50\n}"
+            }
+          }
+        },
+        {
+          "name": "Admin list without session → 401",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.text() ? pm.response.json() : {};",
+                  "const status = (c) => pm.test(`status ${c}`, () => pm.response.to.have.status(c));",
+                  "const code = (c) => pm.test(`error code ${c}`, () => pm.expect(body.error && body.error.code).to.eql(c));",
+                  "const v = (k) => pm.variables.get(k);",
+                  "const ids = () => (body.data || []).map(p => p.id);",
+                  "status(401);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/admin/products",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "admin",
+                "products"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Register customer",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.text() ? pm.response.json() : {};",
+                  "const status = (c) => pm.test(`status ${c}`, () => pm.response.to.have.status(c));",
+                  "const code = (c) => pm.test(`error code ${c}`, () => pm.expect(body.error && body.error.code).to.eql(c));",
+                  "const v = (k) => pm.variables.get(k);",
+                  "const ids = () => (body.data || []).map(p => p.id);",
+                  "status(201);",
+                  "pm.collectionVariables.set('customerCsrf', body.data.csrfToken);"
+                ]
+              }
+            },
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.set('customerPassword', 'Pw' + Math.random().toString(36).slice(2, 12) + 'x9A');"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/register",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "register"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"firstName\": \"Prod\",\n  \"email\": \"prodtest.{{run}}@example.test\",\n  \"password\": \"{{customerPassword}}\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Customer creates product → 401",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.text() ? pm.response.json() : {};",
+                  "const status = (c) => pm.test(`status ${c}`, () => pm.response.to.have.status(c));",
+                  "const code = (c) => pm.test(`error code ${c}`, () => pm.expect(body.error && body.error.code).to.eql(c));",
+                  "const v = (k) => pm.variables.get(k);",
+                  "const ids = () => (body.data || []).map(p => p.id);",
+                  "status(401);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-CSRF-Token",
+                "value": "{{customerCsrf}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/admin/products",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "admin",
+                "products"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"type\": \"jersey\",\n  \"status\": \"draft\",\n  \"slug\": \"test-barcelona-home-jersey-{{run}}\",\n  \"sku\": \"TST-J-{{RUN}}\",\n  \"name\": {\n    \"en\": \"Test Barcelona Home Jersey {{run}}\",\n    \"ar\": \"قميص برشلونة للاختبار {{run}}\"\n  },\n  \"description\": {\n    \"en\": \"Breathable match-day jersey.\",\n    \"ar\": \"قميص مريح ليوم المباراة.\"\n  },\n  \"team\": \"Barcelona\",\n  \"brand\": \"Nike\",\n  \"categoryIds\": [\n    \"{{jerseyCategoryId}}\"\n  ],\n  \"badgeIds\": [\n    \"{{badgeId}}\"\n  ],\n  \"variants\": [\n    {\n      \"size\": \"S\"\n    },\n    {\n      \"size\": \"M\"\n    },\n    {\n      \"size\": \"L\",\n      \"sku\": \"TST-J-{{RUN}}-L\"\n    }\n  ],\n  \"price\": 250,\n  \"originalPrice\": 300,\n  \"attributes\": {\n    \"colorFamily\": \"red\",\n    \"material\": \"Polyester\"\n  },\n  \"customization\": {\n    \"nameNumber\": {\n      \"enabled\": true,\n      \"price\": 25\n    }\n  },\n  \"stockQuantity\": 50\n}"
+            }
+          }
+        },
+        {
+          "name": "Customer blocks product → 401",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.text() ? pm.response.json() : {};",
+                  "const status = (c) => pm.test(`status ${c}`, () => pm.response.to.have.status(c));",
+                  "const code = (c) => pm.test(`error code ${c}`, () => pm.expect(body.error && body.error.code).to.eql(c));",
+                  "const v = (k) => pm.variables.get(k);",
+                  "const ids = () => (body.data || []).map(p => p.id);",
+                  "status(401);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "X-CSRF-Token",
+                "value": "{{customerCsrf}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/admin/products/{{shoeId}}/status",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "admin",
+                "products",
+                "{{shoeId}}",
+                "status"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"blocked\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Customer deletes product → 401",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.text() ? pm.response.json() : {};",
+                  "const status = (c) => pm.test(`status ${c}`, () => pm.response.to.have.status(c));",
+                  "const code = (c) => pm.test(`error code ${c}`, () => pm.expect(body.error && body.error.code).to.eql(c));",
+                  "const v = (k) => pm.variables.get(k);",
+                  "const ids = () => (body.data || []).map(p => p.id);",
+                  "status(401);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "X-CSRF-Token",
+                "value": "{{customerCsrf}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/admin/products/{{shoeId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "admin",
+                "products",
+                "{{shoeId}}"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Customer credentials on admin login → 403",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.text() ? pm.response.json() : {};",
+                  "const status = (c) => pm.test(`status ${c}`, () => pm.response.to.have.status(c));",
+                  "const code = (c) => pm.test(`error code ${c}`, () => pm.expect(body.error && body.error.code).to.eql(c));",
+                  "const v = (k) => pm.variables.get(k);",
+                  "const ids = () => (body.data || []).map(p => p.id);",
+                  "status(403);",
+                  "code('ADMIN_ACCESS_DENIED');"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/admin/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "admin",
+                "auth",
+                "login"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"prodtest.{{run}}@example.test\",\n  \"password\": \"{{customerPassword}}\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Customer can browse",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.text() ? pm.response.json() : {};",
+                  "const status = (c) => pm.test(`status ${c}`, () => pm.response.to.have.status(c));",
+                  "const code = (c) => pm.test(`error code ${c}`, () => pm.expect(body.error && body.error.code).to.eql(c));",
+                  "const v = (k) => pm.variables.get(k);",
+                  "const ids = () => (body.data || []).map(p => p.id);",
+                  "status(200);",
+                  "pm.test('2 products', () => pm.expect(body.pagination.total).to.eql(2));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/products?q={{run}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "products"
+              ],
+              "query": [
+                {
+                  "key": "q",
+                  "value": "{{run}}"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Staff login",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.text() ? pm.response.json() : {};",
+                  "const status = (c) => pm.test(`status ${c}`, () => pm.response.to.have.status(c));",
+                  "const code = (c) => pm.test(`error code ${c}`, () => pm.expect(body.error && body.error.code).to.eql(c));",
+                  "const v = (k) => pm.variables.get(k);",
+                  "const ids = () => (body.data || []).map(p => p.id);",
+                  "status(200);",
+                  "pm.collectionVariables.set('adminCsrf', body.data.csrfToken);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/admin/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "admin",
+                "auth",
+                "login"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{staffEmail}}\",\n  \"password\": \"{{staffPassword}}\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Staff change without CSRF → 403",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.text() ? pm.response.json() : {};",
+                  "const status = (c) => pm.test(`status ${c}`, () => pm.response.to.have.status(c));",
+                  "const code = (c) => pm.test(`error code ${c}`, () => pm.expect(body.error && body.error.code).to.eql(c));",
+                  "const v = (k) => pm.variables.get(k);",
+                  "const ids = () => (body.data || []).map(p => p.id);",
+                  "status(403);",
+                  "code('CSRF_TOKEN_INVALID');"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/admin/products/{{shoeId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "admin",
+                "products",
+                "{{shoeId}}"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"price\": 410\n}"
+            }
+          }
+        },
+        {
+          "name": "Staff edits product",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.text() ? pm.response.json() : {};",
+                  "const status = (c) => pm.test(`status ${c}`, () => pm.response.to.have.status(c));",
+                  "const code = (c) => pm.test(`error code ${c}`, () => pm.expect(body.error && body.error.code).to.eql(c));",
+                  "const v = (k) => pm.variables.get(k);",
+                  "const ids = () => (body.data || []).map(p => p.id);",
+                  "status(200);",
+                  "pm.test('updated', () => pm.expect(body.data.price).to.eql(410));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "X-CSRF-Token",
+                "value": "{{adminCsrf}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/admin/products/{{shoeId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "admin",
+                "products",
+                "{{shoeId}}"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"price\": 410\n}"
+            }
+          }
+        },
+        {
+          "name": "Staff blocks and unblocks",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.text() ? pm.response.json() : {};",
+                  "const status = (c) => pm.test(`status ${c}`, () => pm.response.to.have.status(c));",
+                  "const code = (c) => pm.test(`error code ${c}`, () => pm.expect(body.error && body.error.code).to.eql(c));",
+                  "const v = (k) => pm.variables.get(k);",
+                  "const ids = () => (body.data || []).map(p => p.id);",
+                  "status(200);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "X-CSRF-Token",
+                "value": "{{adminCsrf}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/admin/products/{{shoeId}}/status",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "admin",
+                "products",
+                "{{shoeId}}",
+                "status"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"blocked\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Staff unblocks",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.text() ? pm.response.json() : {};",
+                  "const status = (c) => pm.test(`status ${c}`, () => pm.response.to.have.status(c));",
+                  "const code = (c) => pm.test(`error code ${c}`, () => pm.expect(body.error && body.error.code).to.eql(c));",
+                  "const v = (k) => pm.variables.get(k);",
+                  "const ids = () => (body.data || []).map(p => p.id);",
+                  "status(200);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "X-CSRF-Token",
+                "value": "{{adminCsrf}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/admin/products/{{shoeId}}/status",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "admin",
+                "products",
+                "{{shoeId}}",
+                "status"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"active\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Staff creates product",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.text() ? pm.response.json() : {};",
+                  "const status = (c) => pm.test(`status ${c}`, () => pm.response.to.have.status(c));",
+                  "const code = (c) => pm.test(`error code ${c}`, () => pm.expect(body.error && body.error.code).to.eql(c));",
+                  "const v = (k) => pm.variables.get(k);",
+                  "const ids = () => (body.data || []).map(p => p.id);",
+                  "status(201);",
+                  "pm.collectionVariables.set('staffProductId', body.data.id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-CSRF-Token",
+                "value": "{{adminCsrf}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/admin/products",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "admin",
+                "products"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"type\": \"jersey\",\n  \"status\": \"draft\",\n  \"slug\": \"staff-jersey-{{run}}\",\n  \"sku\": \"TST-STAFF-{{RUN}}\",\n  \"name\": {\n    \"en\": \"Test Barcelona Home Jersey {{run}}\",\n    \"ar\": \"قميص برشلونة للاختبار {{run}}\"\n  },\n  \"description\": {\n    \"en\": \"Breathable match-day jersey.\",\n    \"ar\": \"قميص مريح ليوم المباراة.\"\n  },\n  \"team\": \"Barcelona\",\n  \"brand\": \"Nike\",\n  \"categoryIds\": [\n    \"{{jerseyCategoryId}}\"\n  ],\n  \"badgeIds\": [\n    \"{{badgeId}}\"\n  ],\n  \"variants\": [\n    {\n      \"size\": \"M\"\n    }\n  ],\n  \"price\": 250,\n  \"originalPrice\": 300,\n  \"attributes\": {\n    \"colorFamily\": \"red\",\n    \"material\": \"Polyester\"\n  },\n  \"customization\": {\n    \"nameNumber\": {\n      \"enabled\": true,\n      \"price\": 25\n    }\n  },\n  \"stockQuantity\": 50\n}"
+            }
+          }
+        },
+        {
+          "name": "Staff deletes product",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.text() ? pm.response.json() : {};",
+                  "const status = (c) => pm.test(`status ${c}`, () => pm.response.to.have.status(c));",
+                  "const code = (c) => pm.test(`error code ${c}`, () => pm.expect(body.error && body.error.code).to.eql(c));",
+                  "const v = (k) => pm.variables.get(k);",
+                  "const ids = () => (body.data || []).map(p => p.id);",
+                  "status(204);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "X-CSRF-Token",
+                "value": "{{adminCsrf}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/admin/products/{{staffProductId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "admin",
+                "products",
+                "{{staffProductId}}"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "6 · Delete",
+      "item": [
+        {
+          "name": "Delete jersey",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.text() ? pm.response.json() : {};",
+                  "const status = (c) => pm.test(`status ${c}`, () => pm.response.to.have.status(c));",
+                  "const code = (c) => pm.test(`error code ${c}`, () => pm.expect(body.error && body.error.code).to.eql(c));",
+                  "const v = (k) => pm.variables.get(k);",
+                  "const ids = () => (body.data || []).map(p => p.id);",
+                  "status(204);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "X-CSRF-Token",
+                "value": "{{adminCsrf}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/admin/products/{{jerseyId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "admin",
+                "products",
+                "{{jerseyId}}"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Deleted jersey gone (admin)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.text() ? pm.response.json() : {};",
+                  "const status = (c) => pm.test(`status ${c}`, () => pm.response.to.have.status(c));",
+                  "const code = (c) => pm.test(`error code ${c}`, () => pm.expect(body.error && body.error.code).to.eql(c));",
+                  "const v = (k) => pm.variables.get(k);",
+                  "const ids = () => (body.data || []).map(p => p.id);",
+                  "status(404);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/admin/products/{{jerseyId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "admin",
+                "products",
+                "{{jerseyId}}"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Deleted jersey gone (public)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.text() ? pm.response.json() : {};",
+                  "const status = (c) => pm.test(`status ${c}`, () => pm.response.to.have.status(c));",
+                  "const code = (c) => pm.test(`error code ${c}`, () => pm.expect(body.error && body.error.code).to.eql(c));",
+                  "const v = (k) => pm.variables.get(k);",
+                  "const ids = () => (body.data || []).map(p => p.id);",
+                  "status(404);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/products/{{jerseyId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "products",
+                "{{jerseyId}}"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Delete again → 404",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.text() ? pm.response.json() : {};",
+                  "const status = (c) => pm.test(`status ${c}`, () => pm.response.to.have.status(c));",
+                  "const code = (c) => pm.test(`error code ${c}`, () => pm.expect(body.error && body.error.code).to.eql(c));",
+                  "const v = (k) => pm.variables.get(k);",
+                  "const ids = () => (body.data || []).map(p => p.id);",
+                  "status(404);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "X-CSRF-Token",
+                "value": "{{adminCsrf}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/admin/products/{{jerseyId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "admin",
+                "products",
+                "{{jerseyId}}"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Delete shoe",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.text() ? pm.response.json() : {};",
+                  "const status = (c) => pm.test(`status ${c}`, () => pm.response.to.have.status(c));",
+                  "const code = (c) => pm.test(`error code ${c}`, () => pm.expect(body.error && body.error.code).to.eql(c));",
+                  "const v = (k) => pm.variables.get(k);",
+                  "const ids = () => (body.data || []).map(p => p.id);",
+                  "status(204);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "X-CSRF-Token",
+                "value": "{{adminCsrf}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/admin/products/{{shoeId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "admin",
+                "products",
+                "{{shoeId}}"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Nothing left from this run",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.text() ? pm.response.json() : {};",
+                  "const status = (c) => pm.test(`status ${c}`, () => pm.response.to.have.status(c));",
+                  "const code = (c) => pm.test(`error code ${c}`, () => pm.expect(body.error && body.error.code).to.eql(c));",
+                  "const v = (k) => pm.variables.get(k);",
+                  "const ids = () => (body.data || []).map(p => p.id);",
+                  "status(200);",
+                  "pm.test('0 products', () => pm.expect(body.pagination.total).to.eql(0));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/admin/products?q={{run}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "admin",
+                "products"
+              ],
+              "query": [
+                {
+                  "key": "q",
+                  "value": "{{run}}"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Staff logout",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.text() ? pm.response.json() : {};",
+                  "const status = (c) => pm.test(`status ${c}`, () => pm.response.to.have.status(c));",
+                  "const code = (c) => pm.test(`error code ${c}`, () => pm.expect(body.error && body.error.code).to.eql(c));",
+                  "const v = (k) => pm.variables.get(k);",
+                  "const ids = () => (body.data || []).map(p => p.id);",
+                  "status(204);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-CSRF-Token",
+                "value": "{{adminCsrf}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/admin/auth/logout",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "admin",
+                "auth",
+                "logout"
+              ]
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "variable": [
+    {
+      "key": "run",
+      "value": ""
+    },
+    {
+      "key": "RUN",
+      "value": ""
+    },
+    {
+      "key": "adminCsrf",
+      "value": ""
+    },
+    {
+      "key": "customerCsrf",
+      "value": ""
+    },
+    {
+      "key": "customerPassword",
+      "value": ""
+    },
+    {
+      "key": "jerseyId",
+      "value": ""
+    },
+    {
+      "key": "jerseySlug",
+      "value": ""
+    },
+    {
+      "key": "shoeId",
+      "value": ""
+    },
+    {
+      "key": "urlProductId",
+      "value": ""
+    },
+    {
+      "key": "staffProductId",
+      "value": ""
+    },
+    {
+      "key": "img1",
+      "value": ""
+    },
+    {
+      "key": "img2",
+      "value": ""
+    },
+    {
+      "key": "img3",
+      "value": ""
+    }
+  ]
+}

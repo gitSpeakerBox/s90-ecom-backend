@@ -1,5 +1,6 @@
 import type { NextFunction, Request, Response } from 'express'
 import mongoose from 'mongoose'
+import multer from 'multer'
 import { ZodError } from 'zod'
 import { AppError } from '../utils/AppError.js'
 import { duplicateKeyFields, isDuplicateKeyError } from '../utils/mongoErrors.js'
@@ -41,6 +42,16 @@ function toResponse(err: unknown, isProduction: boolean): { status: number; body
     if (err.type === 'entity.parse.failed') return { status: 400, body: { code: 'INVALID_JSON', message: 'The request body is not valid JSON.' } }
     if (err.type === 'entity.too.large') return { status: 413, body: { code: 'PAYLOAD_TOO_LARGE', message: 'The request body is too large.' } }
     if (err.status >= 400 && err.status < 500) return { status: err.status, body: { code: 'BAD_REQUEST', message: err.message } }
+  }
+  if (err instanceof multer.MulterError) {
+    if (err.code === 'LIMIT_FILE_SIZE') return { status: 413, body: { code: 'FILE_TOO_LARGE', message: 'Each image must be at most 5 MB.' } }
+    if (err.code === 'LIMIT_FILE_COUNT' || err.code === 'LIMIT_PART_COUNT') {
+      return { status: 400, body: { code: 'TOO_MANY_FILES', message: 'Too many files in one request.' } }
+    }
+    if (err.code === 'LIMIT_UNEXPECTED_FILE') {
+      return { status: 400, body: { code: 'UNEXPECTED_FILE', message: `Unexpected file field "${err.field ?? ''}".` } }
+    }
+    return { status: 400, body: { code: 'INVALID_UPLOAD', message: 'The upload could not be read.' } }
   }
   if (isDuplicateKeyError(err)) {
     const fields = duplicateKeyFields(err)

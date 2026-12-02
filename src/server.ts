@@ -2,6 +2,7 @@ import type { Server } from 'node:http'
 import { createApp } from './app.js'
 import { ConfigError, loadConfig, type AppConfig } from './config/env.js'
 import { connectDatabase, describeUri, disconnectDatabase } from './db/mongoose.js'
+import { configureTransactions } from './db/transaction.js'
 import { logger } from './utils/logger.js'
 
 /**
@@ -38,9 +39,15 @@ async function main(): Promise<void> {
     process.exit(1)
   }
 
+  // Multi-document writes use transactions; a standalone MongoDB is tolerated in development only.
+  configureTransactions({ allowStandaloneFallback: !config.isProduction })
+
   const app = createApp(config)
   const server: Server = app.listen(config.port, () => {
     logger.info(`S90 SPORT API listening on port ${config.port} (${config.nodeEnv})`)
+    // Never logs the API key or secret.
+    if (config.cloudinary) logger.info(`Image uploads: Cloudinary configured (folder "${config.cloudinary.folder}")`)
+    else logger.warn('Image uploads: Cloudinary NOT configured — set CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY and CLOUDINARY_API_SECRET in .env')
   })
   server.on('error', async (err: NodeJS.ErrnoException) => {
     logger.error(err.code === 'EADDRINUSE' ? `Port ${config.port} is already in use.` : `HTTP server error: ${err.message}`)

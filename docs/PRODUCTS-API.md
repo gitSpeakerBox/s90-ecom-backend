@@ -1,0 +1,320 @@
+# S90 SPORT — Products API
+
+Base URL (local): `http://localhost:4000`. Money is in **QAR** (at most 2 decimals); the frontend converts for display.
+Errors have the usual shape `{ "error": { "code", "message", "details"? }, "requestId" }`.
+
+| | Storefront | Admin |
+|---|---|---|
+| Base path | `/api/products` | `/api/admin/products` |
+| Who | anyone | admin session (see [AUTH-API.md](AUTH-API.md)) with `products:read` / `products:write` (admin and staff) |
+| Sees | `active` products with at least one available size | every status (`draft`, `active`, `blocked`) |
+| Changes need | — | `X-CSRF-Token` header |
+
+Without an admin session every `/api/admin/products` route answers `401 UNAUTHENTICATED` (customers included);
+an account lacking the permission gets `403 FORBIDDEN`.
+
+**Stock is unlimited.** Nothing counts or deducts quantities. Availability is controlled only by:
+- **Product status:** `active` = on sale, `draft` = hidden, `blocked` = hidden.
+- **Each size's `isAvailable` switch.**
+
+---
+
+## Product object (`ProductResponse`)
+
+```json
+{
+  "id": "6b0e795dfe3ef46b73b0308c",
+  "type": "jersey",                       // jersey | shoe
+  "status": "active",                     // draft | active | blocked
+  "slug": "barcelona-home-jersey-2026",   // unique, lowercase-hyphenated
+  "sku": "BAR-H-26",                      // unique, upper-cased
+  "name":        { "en": "Barcelona Home Jersey 2026", "ar": "قميص برشلونة الأساسي 2026" },
+  "description": { "en": "…", "ar": "…" },
+  "features": [ { "en": "…", "ar": "…" } ],
+  "brand": "Nike",
+  "team": "Barcelona",
+  "categoryIds": ["…"],                   // REQUIRED: at least one category of the same type (new ones must be active)
+  "badgeIds": ["…"],
+  "images": [                             // first = main image; Cloudinary only
+    { "url": "https://res.cloudinary.com/<cloud>/image/upload/v1/s90sport/products/abc123.jpg",
+      "publicId": "s90sport/products/abc123", "width": 1200, "height": 1500 }
+  ],
+  "variants": [                           // sizes: jersey XS–XXL, shoe 39–45
+    { "size": "S", "isAvailable": true },
+    { "size": "M", "isAvailable": false },
+    { "size": "L", "sku": "BAR-H-26-L", "isAvailable": true }
+  ],
+  "price": 260,
+  "originalPrice": 300,                   // optional "was" price, must be > price
+  "currency": "QAR",
+  "attributes": { "material": "Polyester", "colorFamily": "red", "color": "…", "colorHex": "#aa0000", "fit": "…",
+                  "upperMaterial": "…", "liningMaterial": "…", "soleMaterial": "…", "closureType": "…" },
+  "customization": {                      // jerseys only; an enabled paid option needs a price > 0
+    "nameNumber":       { "enabled": true,  "price": 25 },
+    "stadium":          { "enabled": true },               // default version, sold at `price` (default: on)
+    "authenticVersion": { "enabled": false, "price": 0 },  // Authentic version: + price
+    "shorts":           { "enabled": true,  "price": 30 },  // add-on: + price
+    "track":            { "enabled": false, "price": 0 }    // add-on: + price
+  },                                      // a jersey needs Stadium and/or Authentic enabled
+  "isFeatured": false,
+  "createdAt": "2026-12-01T07:38:05.918Z",
+  "updatedAt": "2026-12-01T07:38:09.404Z"
+}
+```
+
+Rules enforced on every write:
+- **Uniqueness:** the slug, the SKU, and size SKUs across all products.
+- **Sizes:** each size must belong to the product type, and can appear only once.
+- **References:** categories must exist and match the product type; badges must exist.
+- **Prices:** money values have at most 2 decimals, and a "was" price must be higher than the price.
+- **Options:** jerseys only.
+- **Publishing:** `active` requires at least one image and one available size.
+- **Arabic fields** must contain Arabic text.
+
+---
+
+## Storefront
+
+### `GET /api/products`: list, filter, search, sort, paginate
+
+| Query | Example | Meaning |
+|---|---|---|
+| `type` | `jersey` | `jersey` or `shoe` |
+| `category` | `club-jerseys` or an ID | category **and its sub-categories** (active ones) |
+| `sizes` | `M,L` / `41,42` | has one of these sizes **available** |
+| `teams` | `Barcelona,Real Madrid` | exact team, case-insensitive |
+| `brands` | `nike,adidas` | exact brand, case-insensitive |
+| `colors` | `red,black` | `attributes.colorFamily` |
+| `minPrice`, `maxPrice` | `100`, `300` | QAR, inclusive |
+| `featured` | `true` | featured only |
+| `q` | `barcel`, `قميص` | search in English/Arabic name, team, brand (partial words) |
+| `sort` | `featured` (default), `newest`, `price-asc`, `price-desc` | |
+| `page`, `limit` | `1`, `24` | page ≥ 1; limit 1–100 (default 24) |
+
+Response `200` returns `PaginatedResponse<ProductCardResponse>`:
+
+```json
+{
+  "data": [
+    {
+      "id": "6b0e795ffe3ef46b73b0308f",
+      "slug": "runner-shoe",
+      "type": "shoe",
+      "name": { "en": "Runner Shoe", "ar": "حذاء جري" },
+      "brand": "Adidas",
+      "price": 400,
+      "originalPrice": 450,
+      "currency": "QAR",
+      "image": "https://res.cloudinary.com/…/s90sport/products/cabe9a9dac17.png",
+      "availableSizes": ["40", "41", "42"],
+      "isFeatured": false,
+      "badges": [ { "id": "…", "type": "normal", "name": { "en": "Champions", "ar": "أبطال" }, "price": 15, "style": "light" } ]
+    }
+  ],
+  "pagination": { "page": 2, "limit": 1, "total": 2, "totalPages": 2 }
+}
+```
+
+Invalid query values → `400 VALIDATION_ERROR` listing every problem (e.g. `limit` > 100, unknown `sort`, `maxPrice` < `minPrice`).
+An unknown category → empty list.
+
+### `GET /api/products/:id` and `GET /api/products/slug/:slug`: product page
+
+Response `200` is `ProductDetailResponse`: the product object above, but `categoryIds` and `badgeIds` are replaced by resolved, active
+`categories: [{ id, slug, name, type }]` and `badges: [{ id, type, name, image?, price, style }]`.
+Draft, blocked, unknown or malformed IDs → `404 PRODUCT_NOT_FOUND`.
+
+---
+
+## Admin
+
+All responses are `{ "data": ProductResponse }`, except the list, which is paginated, and DELETE, which returns `204`.
+
+| Method & path | Permission | Body | Notes |
+|---|---|---|---|
+| `GET /api/admin/products` | read | — | Same filters as the storefront, plus `status`; `q` also matches SKUs and slugs; default sort `newest`; returns full product objects |
+| `GET /api/admin/products/:id` | read | — | Any status |
+| `GET /api/admin/products/slug/:slug` | read | — | |
+| `POST /api/admin/products` | write | JSON **or** multipart (below) | `201` |
+| `PATCH /api/admin/products/:id` | write | partial JSON | |
+| `DELETE /api/admin/products/:id` | write | — | `204`; also removes it from wishlists (transaction) and deletes its images from Cloudinary |
+| `PATCH /api/admin/products/:id/status` | write | `{ "status": "active" \| "draft" \| "blocked" }` | Block = `blocked`, unblock/publish = `active` |
+| `PATCH /api/admin/products/:id/variants/:size` | write | `{ "isAvailable": false }` | One size on/off |
+| `POST /api/admin/products/:id/images` | write | multipart `images` (1–12 files) | `201`; appended |
+| `PUT /api/admin/products/:id/images` | write | multipart `publicId` + `image` | Replace one image in place |
+| `DELETE /api/admin/products/:id/images?publicId=…` | write | — | Remove one image |
+| `PATCH /api/admin/products/:id/images/order` | write | `{ "publicIds": [...] }` | Must list every image once; first = main |
+
+### Create: JSON
+
+```http
+POST /api/admin/products
+Content-Type: application/json
+X-CSRF-Token: <csrfToken>
+
+{
+  "type": "jersey",
+  "status": "draft",
+  "slug": "barcelona-home-jersey-2026",
+  "sku": "BAR-H-26",
+  "name": { "en": "Barcelona Home Jersey 2026", "ar": "قميص برشلونة الأساسي 2026" },
+  "description": { "en": "Breathable match-day jersey.", "ar": "قميص مريح ليوم المباراة." },
+  "team": "Barcelona",
+  "brand": "Nike",
+  "categoryIds": ["<jersey category id>"],
+  "badgeIds": ["<badge id>"],
+  "variants": [ { "size": "S" }, { "size": "M" }, { "size": "L" } ],
+  "price": 250,
+  "originalPrice": 300,
+  "customization": { "nameNumber": { "enabled": true, "price": 25 } }
+}
+```
+
+- **Required:** `type`, `slug`, `sku`, `name.en` and `name.ar`, `price`.
+- **Defaults:** `status` is `draft`; lists default to empty; options are off.
+- **Ignored:** `images` and unknown fields such as `stockQuantity`. Images are only accepted as file uploads.
+
+### Create: with images in one request (multipart)
+
+```http
+POST /api/admin/products
+Content-Type: multipart/form-data; boundary=…
+X-CSRF-Token: <csrfToken>
+
+data   = {"type":"shoe","status":"active","slug":"runner-shoe","sku":"RUN-1", … }   (the JSON above, as text)
+images = front.jpg
+images = side.png
+```
+
+Everything that can be checked happens **before** anything is uploaded:
+- the fields and every cross-field rule;
+- the references, slug and SKUs;
+- the file types and sizes.
+
+The files are then uploaded to Cloudinary, in the order sent, and the product is saved. If saving fails, the uploaded files are deleted again.
+
+### Update: partial JSON
+
+`PATCH /api/admin/products/:id` with any subset of the create fields.
+- **Fields not sent keep their stored values.**
+- **Objects and lists you send replace the stored value:** `name`, `description`, `variants`, `categoryIds`, `badgeIds`, `attributes`, `features`.
+- **`customization` is merged per option.** For example, `{"customization":{"shorts":{"enabled":true,"price":30}}}` leaves name & number as it was.
+- **`null` clears an optional field:** `description`, `brand`, `team`, `originalPrice`.
+- An empty body → `400`.
+
+### Images
+
+- **Accepted files:** JPEG, PNG, WebP or AVIF, detected from the file's bytes (the file name and MIME type are not trusted), **at most 5 MB each**.
+- **Limits:** at most 12 images per product, and at most 12 files per request.
+- **Storage:** files go to Cloudinary from the server, using the API secret, which never leaves the server. Cloudinary re-checks the format.
+- **What MongoDB stores:** only `url`, `publicId`, `width` and `height`. Never base64.
+- **Replacement order:** the new file is uploaded and the product updated **before** the old file is deleted. A failed upload leaves the old image untouched.
+- **Removing images:** deleting the product or removing an image deletes the Cloudinary file **after** the database change.
+  - If Cloudinary can't be reached at that moment, the request still succeeds and the server log lists the public ID for manual clean-up.
+  - Only public IDs stored on the product are ever deleted.
+- **When Cloudinary is not configured:** image endpoints answer `503 IMAGE_STORAGE_UNAVAILABLE`. JSON create and update still work.
+
+Multipart replace example: form fields `publicId=s90sport/products/abc123` and `image=<file>`.
+
+### Error codes
+
+| HTTP | Code | When |
+|---|---|---|
+| 400 | `VALIDATION_ERROR` | Invalid body/query; `details` lists every field |
+| 400 | `INVALID_REFERENCE` | Unknown category/badge, or a category of the other type |
+| 400 | `INVALID_IMAGE` | Not JPEG/PNG/WebP/AVIF, or empty; `details: [{ file, message }]` |
+| 400 | `TOO_MANY_IMAGES`, `TOO_MANY_FILES`, `UNEXPECTED_FILE`, `INVALID_JSON` | Upload problems |
+| 400 | `IMAGE_ORDER_MISMATCH` | Reorder list is not exactly the product's images |
+| 404 | `PRODUCT_NOT_FOUND`, `IMAGE_NOT_FOUND`, `VARIANT_NOT_FOUND` | |
+| 409 | `SLUG_TAKEN`, `SKU_TAKEN`, `VARIANT_SKU_TAKEN` | Uniqueness |
+| 409 | `LAST_IMAGE` | Removing the only image of an active product |
+| 409 | `IMAGES_CHANGED` | Images changed during a reorder |
+| 413 | `FILE_TOO_LARGE` | A file over 5 MB |
+| 502 | `IMAGE_UPLOAD_FAILED` | Cloudinary rejected or failed the upload (nothing is kept) |
+| 503 | `IMAGE_STORAGE_UNAVAILABLE` | Cloudinary not configured |
+
+Validation example (`400`):
+
+```json
+{
+  "error": {
+    "code": "VALIDATION_ERROR",
+    "message": "The request data is invalid.",
+    "details": [
+      { "path": "name.ar", "message": "must contain Arabic text" },
+      { "path": "price", "message": "must have at most 2 decimals" },
+      { "path": "variants.0.size", "message": "\"42\" is not a jersey size" },
+      { "path": "variants.2.size", "message": "size \"S\" is listed twice" },
+      { "path": "customization.shorts.price", "message": "must be greater than 0 when enabled" }
+    ]
+  },
+  "requestId": "ec0e6e05-7641-4380-b606-fd841a4bfc7d"
+}
+```
+
+---
+
+## Jersey options
+
+| Option | Admin setting | Customer price |
+|---|---|---|
+| Stadium | `customization.stadium.enabled` (on by default) | product `price` |
+| Authentic | `customization.authenticVersion` `{ enabled, price }` | `price` + Authentic price |
+| Shorts / Track | `customization.shorts` / `customization.track` `{ enabled, price }` | + the add-on's price (one add-on per item) |
+
+- Prices are validated on the server: an enabled option needs a price > 0, and options are for jerseys only.
+- Products saved before `stadium` / `track` existed are read as Stadium on and Track off, so no migration is needed. The defaults are written on the next save.
+- Storefront responses report disabled options as `{ "enabled": false, "price": 0 }`.
+
+## Categories
+
+| Method & path | Access | Notes |
+|---|---|---|
+| `GET /api/categories?type=jersey\|shoe&menu=true` | public | Active categories only |
+| `GET /api/admin/categories?type=` | `products:read` | Every category, with `productCount` |
+| `POST /api/admin/categories` | `catalog:write` | `{ name: { en, ar }, type, isActive?, showInMenu?, menuOrder?, slug? }`. The slug is generated from `name.en` when omitted. Multipart: fields as JSON in `data`, plus an optional `image` file uploaded to Cloudinary. |
+| `PATCH /api/admin/categories/:id` | `catalog:write` | Partial update. A new `image` file replaces the old one (the old file is deleted only after the save). `removeImage: true` removes the image. |
+| `DELETE /api/admin/categories/:id` | `catalog:write` | Only for a category with no products and no sub-categories (otherwise `409`). |
+
+**Rules:**
+- **Duplicate name:** a category of the same type with the same English or Arabic name returns `409 CATEGORY_NAME_TAKEN`.
+- **Type change:** changing a category's type while products are assigned to it returns `409 CATEGORY_IN_USE`.
+- **Inactive categories:** an inactive category disappears from the storefront. Its products keep the category.
+
+## Cart pricing: `POST /api/checkout/quote`
+
+Body: `{ "items": [{ "productId", "size", "quantity", "version"?: "stadium"|"authentic", "addOn"?: "shorts"|"track", "nameNumber"?: { "name"?, "number"? } }] }`.
+
+**There is no price field.** Unknown fields, such as a `price`, are rejected with `400`. Every price is read from the stored product.
+
+Each line returns either:
+- `{ ok: true, itemPrice, lineTotal, options: [{ code, label, price }], version, addOn }`, or
+- `{ ok: false, code, message }`, where `code` is `OPTION_UNAVAILABLE`, `SIZE_UNAVAILABLE` or `PRODUCT_UNAVAILABLE`.
+
+The response also includes `subtotal`. The storefront cart re-prices its lines with this endpoint, and an order API must use the same pricing (`priceCartLine` in `services/pricing.service.ts`).
+
+---
+
+## Transactions
+
+Deleting a product and removing it from every wishlist happen in one MongoDB transaction.
+
+Transactions need a replica set. MongoDB Atlas always is one. On a standalone local MongoDB:
+- **Development:** the writes run without a transaction, and the server logs a warning.
+- **Production:** the request is refused.
+
+## Postman
+
+- `postman/S90-Sport-Products.postman_collection.json` has 93 requests and 175 assertions in six folders: create & validation, images, update & availability, storefront, authorization, delete.
+- It needs the `S90 SPORT – Local` environment with:
+  - `adminEmail`, `adminPassword`, `staffEmail`, `staffPassword`;
+  - `jerseyCategoryId`, `jerseyCategorySlug`, `shoeCategoryId`, `badgeId`. Categories and badges have no API yet, so create these records first.
+- Run it from the `postman/` folder; the image fixtures are in `postman/fixtures/`.
+  It creates its own products (names include a run ID) and deletes them all at the end.
+  With a real Cloudinary account it uploads, and then deletes, a few 8×8 pixel test images.
+- `postman/results/products-run-2026-12-01.txt` is the latest run: 93/93 requests, 175/175 assertions.
+
+```bash
+cd postman
+npx newman run S90-Sport-Products.postman_collection.json -e S90-Sport-Local.postman_environment.json --working-dir .
+```

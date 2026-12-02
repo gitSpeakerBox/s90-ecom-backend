@@ -1,0 +1,485 @@
+newman
+
+S90 SPORT – Products API
+
+Folder 1 · Create & validation
+Sub-folder Admin login
+  POST http://localhost:4110/api/admin/auth/login [200 OK, 1.83kB, 232ms]
+  Pass  status 200
+  Pass  has product permissions
+
+Sub-folder Create jersey (JSON, draft, no images)
+  POST http://localhost:4110/api/admin/products [201 Created, 1.97kB, 99ms]
+  Pass  status 201
+  Pass  draft, QAR, no images
+  Pass  bilingual name and description preserved
+  Pass  SKU upper-cased, variant SKU kept
+  Pass  sizes available by default
+  Pass  options: name & number on, others off
+  Pass  no stock quantity stored (unlimited stock)
+  Pass  references stored
+
+Sub-folder Duplicate slug → 409
+  POST http://localhost:4110/api/admin/products [409 Conflict, 1.15kB, 21ms]
+  Pass  status 409
+  Pass  error code SLUG_TAKEN
+
+Sub-folder Duplicate SKU → 409
+  POST http://localhost:4110/api/admin/products [409 Conflict, 1.15kB, 32ms]
+  Pass  status 409
+  Pass  error code SKU_TAKEN
+
+Sub-folder Duplicate size SKU across products → 409
+  POST http://localhost:4110/api/admin/products [409 Conflict, 1.17kB, 19ms]
+  Pass  status 409
+  Pass  error code VARIANT_SKU_TAKEN
+
+Sub-folder Invalid data → 400 with every problem
+  POST http://localhost:4110/api/admin/products [400 Bad Request, 1.47kB, 23ms]
+  Pass  status 400
+  Pass  error code VALIDATION_ERROR
+  Pass  price, Arabic name, wrong size, duplicate size, option price reported
+
+Sub-folder "Was" price not above price → 400
+  POST http://localhost:4110/api/admin/products [400 Bad Request, 1.2kB, 21ms]
+  Pass  status 400
+  Pass  originalPrice reported
+
+Sub-folder Shoe category on a jersey → 400
+  POST http://localhost:4110/api/admin/products [400 Bad Request, 1.25kB, 27ms]
+  Pass  status 400
+  Pass  error code INVALID_REFERENCE
+  Pass  names the category
+
+Sub-folder Unknown badge → 400
+  POST http://localhost:4110/api/admin/products [400 Bad Request, 1.22kB, 22ms]
+  Pass  status 400
+  Pass  error code INVALID_REFERENCE
+
+Sub-folder Active without images → 400
+  POST http://localhost:4110/api/admin/products [400 Bad Request, 1.2kB, 27ms]
+  Pass  status 400
+  Pass  images reported
+
+Sub-folder Client-supplied image URLs are ignored
+  POST http://localhost:4110/api/admin/products [201 Created, 1.86kB, 34ms]
+  Pass  status 201
+  Pass  no images stored
+
+Sub-folder Delete that product
+  DELETE http://localhost:4110/api/admin/products/6b0e795efe3ef46b73b0308e [204 No Content, 880B, 38ms]
+  Pass  status 204
+
+Sub-folder Create shoe with images (multipart, active)
+  POST http://localhost:4110/api/admin/products [201 Created, 2.05kB, 112ms]
+  Pass  status 201
+  Pass  active with 2 images
+  Pass  Cloudinary https URL + public ID stored
+  Pass  no base64 / secret in response
+  Pass  order of files kept
+
+Sub-folder Create with a non-image file → 400
+  POST http://localhost:4110/api/admin/products [400 Bad Request, 1.22kB, 9ms]
+  Pass  status 400
+  Pass  error code INVALID_IMAGE
+  Pass  names the file
+
+Sub-folder Multipart without data field → 400
+  POST http://localhost:4110/api/admin/products [400 Bad Request, 1.14kB, 24ms]
+  Pass  status 400
+
+Folder 2 · Images
+Sub-folder Add 2 images to jersey
+  POST http://localhost:4110/api/admin/products/6b0e795dfe3ef46b73b0308c/images [201 Created, 2.29kB, 50ms]
+  Pass  status 201
+  Pass  2 images
+
+Sub-folder Add a non-image → 400
+  POST http://localhost:4110/api/admin/products/6b0e795dfe3ef46b73b0308c/images [400 Bad Request, 1.22kB, 9ms]
+  Pass  status 400
+  Pass  error code INVALID_IMAGE
+
+Sub-folder Reorder images (second becomes main)
+  PATCH http://localhost:4110/api/admin/products/6b0e795dfe3ef46b73b0308c/images/order [200 OK, 2.29kB, 26ms]
+  Pass  status 200
+  Pass  new order
+
+Sub-folder Reorder with a missing image → 400
+  PATCH http://localhost:4110/api/admin/products/6b0e795dfe3ef46b73b0308c/images/order [400 Bad Request, 1.14kB, 10ms]
+  Pass  status 400
+  Pass  error code IMAGE_ORDER_MISMATCH
+
+Sub-folder Replace an image
+  PUT http://localhost:4110/api/admin/products/6b0e795dfe3ef46b73b0308c/images [200 OK, 2.29kB, 35ms]
+  Pass  status 200
+  Pass  old image gone, new one in the same position
+
+Sub-folder Replace an image that is not on the product → 404
+  PUT http://localhost:4110/api/admin/products/6b0e795dfe3ef46b73b0308c/images [404 Not Found, 1.13kB, 11ms]
+  Pass  status 404
+  Pass  error code IMAGE_NOT_FOUND
+
+Sub-folder Remove an image
+  DELETE http://localhost:4110/api/admin/products/6b0e795dfe3ef46b73b0308c/images?publicId=s90test/products/e5b6eff563d0 [200 OK, 2.13kB, 33ms]
+  Pass  status 200
+  Pass  one image left
+
+Sub-folder Publish jersey (status active)
+  PATCH http://localhost:4110/api/admin/products/6b0e795dfe3ef46b73b0308c/status [200 OK, 2.13kB, 38ms]
+  Pass  status 200
+  Pass  active
+
+Sub-folder Remove the last image of an active product → 409
+  DELETE http://localhost:4110/api/admin/products/6b0e795dfe3ef46b73b0308c/images?publicId=s90test/products/60d1a93f5073 [409 Conflict, 1.18kB, 24ms]
+  Pass  status 409
+  Pass  error code LAST_IMAGE
+
+Folder 3 · Update & availability
+Sub-folder Update price only (other fields kept)
+  PATCH http://localhost:4110/api/admin/products/6b0e795dfe3ef46b73b0308c [200 OK, 2.13kB, 34ms]
+  Pass  status 200
+  Pass  price changed
+  Pass  status, categories, badges, images, options, sizes unchanged
+
+Sub-folder Enable shorts (other options kept)
+  PATCH http://localhost:4110/api/admin/products/6b0e795dfe3ef46b73b0308c [200 OK, 2.13kB, 34ms]
+  Pass  status 200
+  Pass  shorts on, name & number still on
+
+Sub-folder "Was" price below price → 400
+  PATCH http://localhost:4110/api/admin/products/6b0e795dfe3ef46b73b0308c [400 Bad Request, 1.19kB, 25ms]
+  Pass  status 400
+
+Sub-folder Clear "was" price (null)
+  PATCH http://localhost:4110/api/admin/products/6b0e795dfe3ef46b73b0308c [200 OK, 2.11kB, 53ms]
+  Pass  status 200
+  Pass  removed
+
+Sub-folder Slug of another product → 409
+  PATCH http://localhost:4110/api/admin/products/6b0e795dfe3ef46b73b0308c [409 Conflict, 1.15kB, 20ms]
+  Pass  status 409
+  Pass  error code SLUG_TAKEN
+
+Sub-folder Shorts on a shoe → 400
+  PATCH http://localhost:4110/api/admin/products/6b0e795ffe3ef46b73b0308f [400 Bad Request, 1.21kB, 33ms]
+  Pass  status 400
+
+Sub-folder Empty update → 400
+  PATCH http://localhost:4110/api/admin/products/6b0e795dfe3ef46b73b0308c [400 Bad Request, 1.18kB, 13ms]
+  Pass  status 400
+
+Sub-folder Size M unavailable
+  PATCH http://localhost:4110/api/admin/products/6b0e795dfe3ef46b73b0308c/variants/M [200 OK, 2.11kB, 36ms]
+  Pass  status 200
+  Pass  M off, S and L on
+
+Sub-folder Unknown size → 404
+  PATCH http://localhost:4110/api/admin/products/6b0e795dfe3ef46b73b0308c/variants/XXL [404 Not Found, 1.12kB, 8ms]
+  Pass  status 404
+  Pass  error code VARIANT_NOT_FOUND
+
+Sub-folder Update unknown product → 404
+  PATCH http://localhost:4110/api/admin/products/0123456789abcdef01234567 [404 Not Found, 1.11kB, 15ms]
+  Pass  status 404
+  Pass  error code PRODUCT_NOT_FOUND
+
+Folder 4 · Storefront: filters, search, sort, pagination, block
+Sub-folder Public list (this run's products)
+  GET http://localhost:4110/api/products?q=mx4dxekx [200 OK, 1.99kB, 48ms]
+  Pass  status 200
+  Pass  both active products
+  Pass  pagination
+  Pass  card: main image, available sizes, active badge, no description
+
+Sub-folder Filter type=jersey
+  GET http://localhost:4110/api/products?q=mx4dxekx&type=jersey [200 OK, 1.6kB, 9ms]
+  Pass  status 200
+  Pass  jersey only
+
+Sub-folder Filter type=shoe
+  GET http://localhost:4110/api/products?q=mx4dxekx&type=shoe [200 OK, 1.44kB, 10ms]
+  Pass  status 200
+  Pass  shoe only
+
+Sub-folder Filter by category slug
+  GET http://localhost:4110/api/products?q=mx4dxekx&category=test-club-jerseys [200 OK, 1.6kB, 27ms]
+  Pass  status 200
+  Pass  jersey
+
+Sub-folder Filter by category ID
+  GET http://localhost:4110/api/products?q=mx4dxekx&category=6b0e79530408ed8521d5aed3 [200 OK, 1.44kB, 10ms]
+  Pass  status 200
+  Pass  shoe
+
+Sub-folder Filter by unknown category → empty
+  GET http://localhost:4110/api/products?q=mx4dxekx&category=no-such-category [200 OK, 1.05kB, 5ms]
+  Pass  status 200
+  Pass  empty
+
+Sub-folder Filter brand (case-insensitive)
+  GET http://localhost:4110/api/products?q=mx4dxekx&brands=adidas [200 OK, 1.44kB, 13ms]
+  Pass  status 200
+  Pass  shoe
+
+Sub-folder Filter team
+  GET http://localhost:4110/api/products?q=mx4dxekx&teams=Barcelona,Real%20Madrid [200 OK, 1.6kB, 11ms]
+  Pass  status 200
+  Pass  jersey
+
+Sub-folder Filter size M (unavailable) → none
+  GET http://localhost:4110/api/products?q=mx4dxekx&sizes=M [200 OK, 1.05kB, 18ms]
+  Pass  status 200
+  Pass  none
+
+Sub-folder Filter sizes S,41
+  GET http://localhost:4110/api/products?q=mx4dxekx&sizes=S,41 [200 OK, 1.99kB, 18ms]
+  Pass  status 200
+  Pass  both
+
+Sub-folder Filter price 300–500
+  GET http://localhost:4110/api/products?q=mx4dxekx&minPrice=300&maxPrice=500 [200 OK, 1.44kB, 13ms]
+  Pass  status 200
+  Pass  shoe (400)
+
+Sub-folder Filter colour
+  GET http://localhost:4110/api/products?q=mx4dxekx&colors=red [200 OK, 1.6kB, 8ms]
+  Pass  status 200
+  Pass  jersey
+
+Sub-folder Search partial word
+  GET http://localhost:4110/api/products?q=barcel&limit=100 [200 OK, 1.6kB, 15ms]
+  Pass  status 200
+  Pass  jersey found
+
+Sub-folder Search Arabic
+  GET http://localhost:4110/api/products?q=%D8%AD%D8%B0%D8%A7%D8%A1%20%D8%AC%D8%B1%D9%8A&limit=100 [200 OK, 1.44kB, 10ms]
+  Pass  status 200
+  Pass  shoe found
+
+Sub-folder Sort price ascending
+  GET http://localhost:4110/api/products?q=mx4dxekx&sort=price-asc [200 OK, 1.99kB, 15ms]
+  Pass  status 200
+  Pass  260 then 400
+
+Sub-folder Sort price descending
+  GET http://localhost:4110/api/products?q=mx4dxekx&sort=price-desc [200 OK, 1.99kB, 14ms]
+  Pass  status 200
+  Pass  400 then 260
+
+Sub-folder Sort newest
+  GET http://localhost:4110/api/products?q=mx4dxekx&sort=newest [200 OK, 1.99kB, 14ms]
+  Pass  status 200
+  Pass  shoe (created later) first
+
+Sub-folder Pagination page 2 of 2
+  GET http://localhost:4110/api/products?q=mx4dxekx&sort=price-asc&limit=1&page=2 [200 OK, 1.44kB, 14ms]
+  Pass  status 200
+  Pass  second item
+  Pass  meta
+
+Sub-folder Invalid query → 400
+  GET http://localhost:4110/api/products?minPrice=500&maxPrice=100&limit=1000&sort=cheap [400 Bad Request, 1.37kB, 5ms]
+  Pass  status 400
+  Pass  error code VALIDATION_ERROR
+  Pass  limit, sort and price range reported
+
+Sub-folder Public product by ID
+  GET http://localhost:4110/api/products/6b0e795dfe3ef46b73b0308c [200 OK, 2.32kB, 16ms]
+  Pass  status 200
+  Pass  categories and badges resolved
+  Pass  full bilingual detail
+
+Sub-folder Public product by slug
+  GET http://localhost:4110/api/products/slug/test-barcelona-home-jersey-mx4dxekx [200 OK, 2.32kB, 13ms]
+  Pass  status 200
+  Pass  same product
+
+Sub-folder Public unknown / malformed ID → 404
+  GET http://localhost:4110/api/products/not-an-id [404 Not Found, 1.11kB, 4ms]
+  Pass  status 404
+  Pass  error code PRODUCT_NOT_FOUND
+
+Sub-folder Block jersey
+  PATCH http://localhost:4110/api/admin/products/6b0e795dfe3ef46b73b0308c/status [200 OK, 2.11kB, 28ms]
+  Pass  status 200
+  Pass  blocked
+
+Sub-folder Blocked product hidden publicly (ID)
+  GET http://localhost:4110/api/products/6b0e795dfe3ef46b73b0308c [404 Not Found, 1.11kB, 6ms]
+  Pass  status 404
+
+Sub-folder Blocked product hidden publicly (slug)
+  GET http://localhost:4110/api/products/slug/test-barcelona-home-jersey-mx4dxekx [404 Not Found, 1.11kB, 5ms]
+  Pass  status 404
+
+Sub-folder Blocked product not listed
+  GET http://localhost:4110/api/products?q=mx4dxekx [200 OK, 1.44kB, 8ms]
+  Pass  status 200
+  Pass  only shoe
+
+Sub-folder Admin sees blocked product
+  GET http://localhost:4110/api/admin/products/6b0e795dfe3ef46b73b0308c [200 OK, 2.11kB, 11ms]
+  Pass  status 200
+  Pass  blocked
+
+Sub-folder Admin by slug
+  GET http://localhost:4110/api/admin/products/slug/test-barcelona-home-jersey-mx4dxekx [200 OK, 2.11kB, 10ms]
+  Pass  status 200
+
+Sub-folder Admin list status=blocked
+  GET http://localhost:4110/api/admin/products?q=mx4dxekx&status=blocked [200 OK, 2.17kB, 17ms]
+  Pass  status 200
+  Pass  jersey
+
+Sub-folder Admin search by SKU
+  GET http://localhost:4110/api/admin/products?q=TST-S-MX4DXEKX [200 OK, 2.11kB, 16ms]
+  Pass  status 200
+  Pass  shoe
+
+Sub-folder Admin list default newest first, full records
+  GET http://localhost:4110/api/admin/products?q=mx4dxekx [200 OK, 3.23kB, 9ms]
+  Pass  status 200
+  Pass  newest first
+  Pass  full record
+
+Sub-folder Unblock jersey
+  PATCH http://localhost:4110/api/admin/products/6b0e795dfe3ef46b73b0308c/status [200 OK, 2.11kB, 32ms]
+  Pass  status 200
+
+Sub-folder Unblocked product public again
+  GET http://localhost:4110/api/products/6b0e795dfe3ef46b73b0308c [200 OK, 2.32kB, 13ms]
+  Pass  status 200
+
+Sub-folder Draft product hidden publicly
+  PATCH http://localhost:4110/api/admin/products/6b0e795ffe3ef46b73b0308f/status [200 OK, 2.05kB, 24ms]
+  Pass  status 200
+
+Sub-folder Draft not public
+  GET http://localhost:4110/api/products/6b0e795ffe3ef46b73b0308f [404 Not Found, 1.11kB, 5ms]
+  Pass  status 404
+
+Sub-folder Re-publish shoe
+  PATCH http://localhost:4110/api/admin/products/6b0e795ffe3ef46b73b0308f/status [200 OK, 2.05kB, 34ms]
+  Pass  status 200
+
+Folder 5 · Authorization
+Sub-folder Admin logout
+  POST http://localhost:4110/api/admin/auth/logout [204 No Content, 1.02kB, 25ms]
+  Pass  status 204
+
+Sub-folder Create without session → 401
+  POST http://localhost:4110/api/admin/products [401 Unauthorized, 1.12kB, 7ms]
+  Pass  status 401
+  Pass  error code UNAUTHENTICATED
+
+Sub-folder Admin list without session → 401
+  GET http://localhost:4110/api/admin/products [401 Unauthorized, 1.12kB, 6ms]
+  Pass  status 401
+
+Sub-folder Register customer
+  POST http://localhost:4110/api/auth/register [201 Created, 1.54kB, 103ms]
+  Pass  status 201
+
+Sub-folder Customer creates product → 401
+  POST http://localhost:4110/api/admin/products [401 Unauthorized, 1.12kB, 7ms]
+  Pass  status 401
+
+Sub-folder Customer blocks product → 401
+  PATCH http://localhost:4110/api/admin/products/6b0e795ffe3ef46b73b0308f/status [401 Unauthorized, 1.12kB, 7ms]
+  Pass  status 401
+
+Sub-folder Customer deletes product → 401
+  DELETE http://localhost:4110/api/admin/products/6b0e795ffe3ef46b73b0308f [401 Unauthorized, 1.12kB, 4ms]
+  Pass  status 401
+
+Sub-folder Customer credentials on admin login → 403
+  POST http://localhost:4110/api/admin/auth/login [403 Forbidden, 1.39kB, 76ms]
+  Pass  status 403
+  Pass  error code ADMIN_ACCESS_DENIED
+
+Sub-folder Customer can browse
+  GET http://localhost:4110/api/products?q=mx4dxekx [200 OK, 1.99kB, 14ms]
+  Pass  status 200
+  Pass  2 products
+
+Sub-folder Staff login
+  POST http://localhost:4110/api/admin/auth/login [200 OK, 1.79kB, 106ms]
+  Pass  status 200
+
+Sub-folder Staff change without CSRF → 403
+  PATCH http://localhost:4110/api/admin/products/6b0e795ffe3ef46b73b0308f [403 Forbidden, 1.15kB, 13ms]
+  Pass  status 403
+  Pass  error code CSRF_TOKEN_INVALID
+
+Sub-folder Staff edits product
+  PATCH http://localhost:4110/api/admin/products/6b0e795ffe3ef46b73b0308f [200 OK, 2.05kB, 34ms]
+  Pass  status 200
+  Pass  updated
+
+Sub-folder Staff blocks and unblocks
+  PATCH http://localhost:4110/api/admin/products/6b0e795ffe3ef46b73b0308f/status [200 OK, 2.05kB, 36ms]
+  Pass  status 200
+
+Sub-folder Staff unblocks
+  PATCH http://localhost:4110/api/admin/products/6b0e795ffe3ef46b73b0308f/status [200 OK, 2.05kB, 23ms]
+  Pass  status 200
+
+Sub-folder Staff creates product
+  POST http://localhost:4110/api/admin/products [201 Created, 1.87kB, 37ms]
+  Pass  status 201
+
+Sub-folder Staff deletes product
+  DELETE http://localhost:4110/api/admin/products/6b0e7966fe3ef46b73b03093 [204 No Content, 880B, 35ms]
+  Pass  status 204
+
+Folder 6 · Delete
+Sub-folder Delete jersey
+  DELETE http://localhost:4110/api/admin/products/6b0e795dfe3ef46b73b0308c [204 No Content, 880B, 36ms]
+  Pass  status 204
+
+Sub-folder Deleted jersey gone (admin)
+  GET http://localhost:4110/api/admin/products/6b0e795dfe3ef46b73b0308c [404 Not Found, 1.11kB, 14ms]
+  Pass  status 404
+
+Sub-folder Deleted jersey gone (public)
+  GET http://localhost:4110/api/products/6b0e795dfe3ef46b73b0308c [404 Not Found, 1.11kB, 9ms]
+  Pass  status 404
+
+Sub-folder Delete again → 404
+  DELETE http://localhost:4110/api/admin/products/6b0e795dfe3ef46b73b0308c [404 Not Found, 1.11kB, 14ms]
+  Pass  status 404
+
+Sub-folder Delete shoe
+  DELETE http://localhost:4110/api/admin/products/6b0e795ffe3ef46b73b0308f [204 No Content, 880B, 48ms]
+  Pass  status 204
+
+Sub-folder Nothing left from this run
+  GET http://localhost:4110/api/admin/products?q=mx4dxekx [200 OK, 1.05kB, 21ms]
+  Pass  status 200
+  Pass  0 products
+
+Sub-folder Staff logout
+  POST http://localhost:4110/api/admin/auth/logout [204 No Content, 1.02kB, 22ms]
+  Pass  status 204
+
+------------------------------------------------------------------
+|                         |          executed |           failed |
+--------------------------+-------------------+-------------------
+|              iterations |                 1 |                0 |
+--------------------------+-------------------+-------------------
+|                requests |                93 |                0 |
+--------------------------+-------------------+-------------------
+|            test-scripts |                93 |                0 |
+--------------------------+-------------------+-------------------
+|      prerequest-scripts |                 2 |                0 |
+--------------------------+-------------------+-------------------
+|              assertions |               175 |                0 |
+------------------------------------------------------------------
+| total run duration: 10.4s                                      |
+------------------------------------------------------------------
+| total data received: 52.68kB (approx)                          |
+------------------------------------------------------------------
+| average response time: 26ms [min: 4ms, max: 232ms, s.d.: 30ms] |
+------------------------------------------------------------------
+(node:19256) [DEP0044] DeprecationWarning: The `util.isArray` API is deprecated. Please use `Array.isArray()` instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)

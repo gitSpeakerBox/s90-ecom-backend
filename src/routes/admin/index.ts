@@ -1,0 +1,25 @@
+import { Router } from 'express'
+import { createAdminAuthRouter, type AuthDeps } from '../auth.routes.js'
+import { createAdminCategoriesRouter } from './categories.routes.js'
+import { createAdminProductsRouter, type ProductAdminDeps } from './products.routes.js'
+
+/**
+ * /api/admin — the Admin dashboard API.
+ *
+ * Only /api/admin/auth/login and /logout are reachable without an admin
+ * session. Everything else requires a valid admin-scope session (staff or
+ * admin role, active account) and, for changes, the CSRF header. Feature
+ * routers add their permission checks, e.g.:
+ *   router.use('/products', auth.requirePermission('products:read'), productsRouter)
+ */
+export function createAdminRouter(deps: AuthDeps & ProductAdminDeps): Router {
+  const router = Router()
+  router.use('/auth', createAdminAuthRouter(deps))
+
+  // ── Protected from here on ──
+  router.use(deps.auth.requireSession('admin'), deps.auth.requireCsrf)
+  router.use('/products', createAdminProductsRouter(deps))
+  router.use('/categories', createAdminCategoriesRouter(deps))
+
+  return router
+}

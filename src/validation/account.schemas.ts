@@ -1,17 +1,27 @@
 import { z } from 'zod'
 import { USER_ROLES, USER_STATUSES } from '../types/enums.js'
-import { countryCodeSchema, emailSchema, objectIdSchema, paginationQuerySchema, phoneInputSchema, postalCodeSchema } from './common.schemas.js'
+import { NOT_EMPTY, countryCodeSchema, emailSchema, objectIdSchema, paginationQuerySchema, partialUpdate, phoneInputSchema, postalCodeSchema } from './common.schemas.js'
 
-/** User, Address and Wishlist requests. Authentication endpoints are not implemented yet. */
+/** User, Address and Wishlist requests, and sign-up / sign-in. */
 
-/** Password rules for sign-up / reset (hashed server-side; never stored as text). */
+/**
+ * Customer password rules for sign-up / reset — the same rules the storefront
+ * forms show (min. 8 characters, a letter and a number). Hashed server-side
+ * with Argon2id; never stored as text. Staff/admin passwords are stricter
+ * (see scripts/createAdmin.ts).
+ */
 export const passwordSchema = z
   .string()
   .min(8, 'must be at least 8 characters')
   .max(128, 'must be at most 128 characters')
-  .regex(/[a-z]/, 'must contain a lowercase letter')
-  .regex(/[A-Z]/, 'must contain an uppercase letter')
+  .regex(/\p{L}/u, 'must contain a letter')
   .regex(/\d/, 'must contain a number')
+
+/** Customer order history: GET /account/orders. */
+export const accountOrderListQuerySchema = z.object({
+  page: z.coerce.number().int().min(1).default(1),
+  limit: z.coerce.number().int().min(1).max(50).default(20),
+})
 
 export const registerSchema = z.object({
   firstName: z.string().trim().min(1).max(80),
@@ -66,7 +76,7 @@ const addressFields = z.object({
 
 export const addressInputSchema = addressFields
 export const createAddressSchema = addressFields
-export const updateAddressSchema = addressFields.partial().refine((v) => Object.keys(v).length > 0, 'send at least one field')
+export const updateAddressSchema = partialUpdate(addressFields).refine(...NOT_EMPTY)
 
 /* ───────────── Wishlist ───────────── */
 

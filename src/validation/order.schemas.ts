@@ -1,7 +1,7 @@
 import { z } from 'zod'
-import { CURRENCY_CODES, DISCOUNT_TYPES, JERSEY_VERSIONS, LIMITS, ORDER_STATUSES, PAYMENT_METHODS, PAYMENT_STATUSES } from '../types/enums.js'
+import { CURRENCY_CODES, DISCOUNT_TYPES, JERSEY_ADD_ONS, JERSEY_VERSIONS,LIMITS, ORDER_STATUSES, PAYMENT_METHODS, PAYMENT_STATUSES } from '../types/enums.js'
 import { addressInputSchema } from './account.schemas.js'
-import { ALWAYS_REFINE, emailSchema, moneySchema, objectIdSchema, paginationQuerySchema, phoneInputSchema } from './common.schemas.js'
+import { ALWAYS_REFINE, NOT_EMPTY, emailSchema, moneySchema, objectIdSchema, paginationQuerySchema, partialUpdate, phoneInputSchema } from './common.schemas.js'
 
 /**
  * Order, checkout and coupon requests.
@@ -11,18 +11,24 @@ import { ALWAYS_REFINE, emailSchema, moneySchema, objectIdSchema, paginationQuer
  * from the database. This keeps prices tamper-proof.
  */
 
-export const orderLineInputSchema = z.object({
+// Strict: unknown fields (e.g. a "price" from the browser) are rejected, not silently dropped.
+export const orderLineInputSchema = z.strictObject({
   productId: objectIdSchema,
   size: z.string().trim().min(1).max(10),
   quantity: z.number().int().min(1).max(LIMITS.quantityMax),
-  /** Jersey options (ignored / rejected for shoes by the pricing service). */
-  version: z.enum(JERSEY_VERSIONS).default('stadium'),
-  shorts: z.boolean().default(false),
+  /**
+   * Jersey options (rejected for shoes by the pricing service).
+   * `version` omitted = the product's default version (Stadium, or Authentic when Stadium is switched off).
+   */
+  version: z.enum(JERSEY_VERSIONS).optional(),
+  /** Optional add-on: matching Shorts or Track (one per line). */
+  addOn: z.enum(JERSEY_ADD_ONS).optional(),
   nameNumber: z
     .object({
-      name: z.string().trim().toUpperCase().min(1).max(14).regex(/^[A-Z .'-]+$/, 'use letters only'),
-      number: z.string().trim().regex(/^\d{1,2}$/, 'must be 1–2 digits'),
+      name: z.string().trim().toUpperCase().max(14).regex(/^[A-Z .'-]*$/, 'use letters only').optional(),
+      number: z.string().trim().regex(/^\d{0,2}$/, 'must be 1–2 digits').optional(),
     })
+    .refine((v) => Boolean(v.name || v.number), 'enter a name or a number')
     .optional(),
   badgeIds: z.array(objectIdSchema).max(10).default([]),
 })
@@ -96,7 +102,6 @@ function couponRules(input: unknown, ctx: z.RefinementCtx): void {
 }
 
 export const createCouponSchema = couponFields.superRefine(couponRules, ALWAYS_REFINE)
-export const updateCouponSchema = couponFields
-  .partial()
-  .refine((v) => Object.keys(v).length > 0, 'send at least one field')
+export const updateCouponSchema = partialUpdate(couponFields)
+  .refine(...NOT_EMPTY)
   .superRefine(couponRules, ALWAYS_REFINE)

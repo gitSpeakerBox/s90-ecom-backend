@@ -1,5 +1,5 @@
 import { model, Schema, type HydratedDocument, type Model } from 'mongoose'
-import type { PricedOption, ProductAttributesDoc, ProductCustomizationDoc, ProductDoc, ProductVariantDoc } from '../types/documents.js'
+import type { PricedOption, ProductAttributesDoc, ProductCustomizationDoc, ProductDoc, ProductVariantDoc, ToggleOption } from '../types/documents.js'
 import { BASE_CURRENCY, LIMITS, PRODUCT_STATUSES, PRODUCT_TYPES, SIZES_BY_TYPE } from '../types/enums.js'
 import { toJSONPlugin } from './plugins/toJSON.js'
 import {
@@ -38,11 +38,17 @@ const pricedOptionSchema = new Schema<PricedOption>(
   { _id: false }
 )
 
+const toggleOptionSchema = new Schema<ToggleOption>({ enabled: { type: Boolean, required: true, default: true } }, { _id: false })
+
+/** Jersey options. Missing sub-documents (products saved earlier) get these defaults when loaded. */
 const customizationSchema = new Schema<ProductCustomizationDoc>(
   {
     nameNumber: { type: pricedOptionSchema, default: () => ({ enabled: false, price: 0 }) },
+    // Stadium is the default jersey version, sold at the product price.
+    stadium: { type: toggleOptionSchema, default: () => ({ enabled: true }) },
     authenticVersion: { type: pricedOptionSchema, default: () => ({ enabled: false, price: 0 }) },
     shorts: { type: pricedOptionSchema, default: () => ({ enabled: false, price: 0 }) },
+    track: { type: pricedOptionSchema, default: () => ({ enabled: false, price: 0 }) },
   },
   { _id: false }
 )
@@ -94,13 +100,18 @@ export const productSchema = new Schema<ProductDoc>(
     },
     price: { ...moneyField(true, 0.01) },
     originalPrice: { ...moneyField(false, 0.01) },
-    currency: { type: String, required: true, enum: [BASE_CURRENCY], default: BASE_CURRENCY, immutable: true },
+    // Only QAR is allowed (single-value enum). Not `immutable`: with a default and strict 'throw',
+    // Mongoose 9 then rejects every save of a loaded document.
+    currency: { type: String, required: true, enum: [BASE_CURRENCY], default: BASE_CURRENCY },
     attributes: { type: attributesSchema, default: () => ({}) },
     customization: { type: customizationSchema, default: () => ({}) },
     isFeatured: { type: Boolean, required: true, default: false },
   },
   baseSchemaOptions
 )
+
+/** Jersey options that add a price when enabled. */
+export const PAID_OPTIONS = ['nameNumber', 'authenticVersion', 'shorts', 'track'] as const
 
 /** Cross-field rules that a single field validator cannot express. */
 productSchema.pre('validate', function () {
@@ -118,11 +129,15 @@ productSchema.pre('validate', function () {
     p.invalidate('originalPrice', 'must be higher than price')
   }
   // Paid options: jerseys only, and an enabled option needs a price.
-  for (const key of ['nameNumber', 'authenticVersion', 'shorts'] as const) {
+  for (const key of PAID_OPTIONS) {
     const option = p.customization?.[key]
     if (!option?.enabled) continue
     if (p.type === 'shoe') p.invalidate(`customization.${key}.enabled`, 'is only available for jerseys')
     else if (!(option.price > 0)) p.invalidate(`customization.${key}.price`, 'must be greater than 0 when the option is enabled')
+  }
+  // A jersey is sold in at least one version (Stadium and/or Authentic).
+  if (p.type === 'jersey' && p.customization?.stadium?.enabled === false && !p.customization.authenticVersion?.enabled) {
+    p.invalidate('customization.stadium.enabled', 'enable Stadium or Authentic: a jersey needs at least one version')
   }
   // A product on sale needs at least one image and one available size.
   if (p.status === 'active') {

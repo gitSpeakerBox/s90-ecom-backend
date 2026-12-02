@@ -2,6 +2,7 @@ import { z } from 'zod'
 import { LIMITS, PRODUCT_STATUSES, PRODUCT_TYPES, SIZES_BY_TYPE } from '../types/enums.js'
 import {
   ALWAYS_REFINE,
+  NOT_EMPTY,
   booleanQuerySchema,
   csvQuerySchema,
   imageSchema,
@@ -10,6 +11,7 @@ import {
   objectIdSchema,
   paginationQuerySchema,
   partialLocalizedTextSchema,
+  partialUpdate,
   skuSchema,
   slugSchema,
 } from './common.schemas.js'
@@ -28,11 +30,24 @@ export const productVariantInputSchema = z.object({
 
 const pricedOptionInputSchema = z.object({ enabled: z.boolean(), price: moneySchema() })
 
+const DEFAULT_CUSTOMIZATION = {
+  nameNumber: { enabled: false, price: 0 },
+  stadium: { enabled: true },
+  authenticVersion: { enabled: false, price: 0 },
+  shorts: { enabled: false, price: 0 },
+  track: { enabled: false, price: 0 },
+}
+
+/** Jersey options; Stadium (no surcharge) is on by default, every paid option off. */
 export const productCustomizationInputSchema = z.object({
-  nameNumber: pricedOptionInputSchema.default({ enabled: false, price: 0 }),
-  authenticVersion: pricedOptionInputSchema.default({ enabled: false, price: 0 }),
-  shorts: pricedOptionInputSchema.default({ enabled: false, price: 0 }),
+  nameNumber: pricedOptionInputSchema.default(DEFAULT_CUSTOMIZATION.nameNumber),
+  stadium: z.object({ enabled: z.boolean() }).default(DEFAULT_CUSTOMIZATION.stadium),
+  authenticVersion: pricedOptionInputSchema.default(DEFAULT_CUSTOMIZATION.authenticVersion),
+  shorts: pricedOptionInputSchema.default(DEFAULT_CUSTOMIZATION.shorts),
+  track: pricedOptionInputSchema.default(DEFAULT_CUSTOMIZATION.track),
 })
+
+const PAID_OPTION_KEYS = ['nameNumber', 'authenticVersion', 'shorts', 'track'] as const
 
 export const productAttributesInputSchema = z.object({
   material: z.string().trim().max(200).optional(),
@@ -56,18 +71,15 @@ const productFields = z.object({
   features: z.array(partialLocalizedTextSchema(300)).max(20).default([]),
   brand: z.string().trim().max(120).optional(),
   team: z.string().trim().max(120).optional(),
-  categoryIds: z.array(objectIdSchema).max(20).default([]),
+  // Every product belongs to at least one category of its type.
+  categoryIds: z.array(objectIdSchema, { error: 'Choose a category.' }).min(1, 'Choose a category.').max(20),
   badgeIds: z.array(objectIdSchema).max(20).default([]),
   images: z.array(imageSchema).max(LIMITS.imagesPerProduct).default([]),
   variants: z.array(productVariantInputSchema).max(LIMITS.variantsPerProduct).default([]),
   price: moneySchema(0.01),
   originalPrice: moneySchema(0.01).optional(),
   attributes: productAttributesInputSchema.default({}),
-  customization: productCustomizationInputSchema.default({
-    nameNumber: { enabled: false, price: 0 },
-    authenticVersion: { enabled: false, price: 0 },
-    shorts: { enabled: false, price: 0 },
-  }),
+  customization: productCustomizationInputSchema.default(DEFAULT_CUSTOMIZATION),
   isFeatured: z.boolean().default(false),
 })
 
@@ -96,7 +108,11 @@ function productRules(input: unknown, ctx: z.RefinementCtx): void {
   const customization = p.customization
   if (customization && typeof customization === 'object') {
     const options = customization as Record<string, { enabled?: unknown; price?: unknown } | undefined>
-    for (const key of ['nameNumber', 'authenticVersion', 'shorts'] as const) {
+    // Both versions sent and both off (partial updates are checked against the stored product by the model).
+    if (type !== 'shoe' && options.stadium?.enabled === false && options.authenticVersion?.enabled === false) {
+      ctx.addIssue({ code: 'custom', path: ['customization', 'stadium', 'enabled'], message: 'enable Stadium or Authentic: a jersey needs at least one version' })
+    }
+    for (const key of PAID_OPTION_KEYS) {
       const option = options[key]
       if (option?.enabled !== true) continue
       if (type === 'shoe') ctx.addIssue({ code: 'custom', path: ['customization', key, 'enabled'], message: 'is only available for jerseys' })
@@ -119,21 +135,57 @@ function productRules(input: unknown, ctx: z.RefinementCtx): void {
   }
 }
 
-export const createProductSchema = productFields.superRefine(productRules, ALWAYS_REFINE)
+/**
+ * Create / update bodies. Images are not part of them: they are uploaded
+ * through the image endpoints (multipart), so every stored image is a
+ * Cloudinary asset with a public ID — never a client-supplied URL or base64.
+ */
+const productBodyFields = productFields.omit({ images: true })
 
-/** Partial update; cross-field rules apply to the fields sent (the model re-checks the merged document). */
-export const updateProductSchema = productFields
-  .partial()
-  .refine((v) => Object.keys(v).length > 0, 'send at least one field')
+export const createProductSchema = productBodyFields.superRefine(productRules, ALWAYS_REFINE)
+
+/**
+ * Partial update: fields not sent keep their stored values (no defaults).
+ * Objects and lists that are sent (name, description, variants, categoryIds,
+ * attributes…) replace the stored value; `customization` is merged per option.
+ */
+export const updateProductSchema = partialUpdate(productBodyFields)
+  .extend({
+    customization: partialUpdate(productCustomizationInputSchema).optional(),
+    // null clears these optional fields.
+    description: partialLocalizedTextSchema().nullable().optional(),
+    brand: z.string().trim().max(120).nullable().optional(),
+    team: z.string().trim().max(120).nullable().optional(),
+    originalPrice: moneySchema(0.01).nullable().optional(),
+  })
+  .refine(...NOT_EMPTY)
   .superRefine(productRules, ALWAYS_REFINE)
 
+/** Block / unblock / publish: PATCH /admin/products/:id/status. */
 export const productStatusUpdateSchema = z.object({ status: z.enum(PRODUCT_STATUSES) })
+
+/** One size on or off: PATCH /admin/products/:id/variants/:size. */
+export const variantAvailabilitySchema = z.object({ isAvailable: z.boolean() })
+
+/** Cloudinary public ID of a stored product image. */
+export const imagePublicIdSchema = z.string().trim().min(1).max(255).regex(/^[\w\-/.]+$/, 'is not a valid image ID')
+
+export const imageReferenceSchema = z.object({ publicId: imagePublicIdSchema })
+
+/** New image order (first = main image); must list exactly the product's images. */
+export const imageOrderSchema = z.object({
+  publicIds: z
+    .array(imagePublicIdSchema)
+    .min(1)
+    .max(LIMITS.imagesPerProduct)
+    .refine((ids) => new Set(ids).size === ids.length, 'contains duplicates'),
+})
 
 export const PRODUCT_SORTS = ['featured', 'newest', 'price-asc', 'price-desc'] as const
 
-/** GET /products — storefront listing (server-side pagination and filters). */
-export const productListQuerySchema = paginationQuerySchema.extend({
+const listFields = {
   type: z.enum(PRODUCT_TYPES).optional(),
+  /** Category ID or slug; includes its sub-categories. */
   category: z.union([objectIdSchema, slugSchema]).optional(),
   q: z.string().trim().min(1).max(100).optional(),
   sizes: csvQuerySchema.optional(),
@@ -143,10 +195,27 @@ export const productListQuerySchema = paginationQuerySchema.extend({
   minPrice: z.coerce.number().min(0).optional(),
   maxPrice: z.coerce.number().min(0).optional(),
   featured: booleanQuerySchema.optional(),
-  sort: z.enum(PRODUCT_SORTS).default('featured'),
-})
+}
 
-/** GET /admin/products — also filters by status. */
-export const adminProductListQuerySchema = productListQuerySchema.extend({
-  status: z.enum(PRODUCT_STATUSES).optional(),
-})
+/** Reported together with other query errors (ALWAYS_REFINE), so values are type-checked. */
+function priceRange(input: unknown, ctx: z.RefinementCtx): void {
+  const q = input as { minPrice?: unknown; maxPrice?: unknown }
+  if (typeof q.minPrice === 'number' && typeof q.maxPrice === 'number' && q.minPrice > q.maxPrice) {
+    ctx.addIssue({ code: 'custom', path: ['maxPrice'], message: 'must be at least minPrice' })
+  }
+}
+
+/** GET /products — storefront listing (active products only, server-side pagination and filters). */
+export const productListQuerySchema = paginationQuerySchema
+  .extend({
+    ...listFields,
+    sort: z.enum(PRODUCT_SORTS).default('featured'),
+    /** `card` (default): listing cards. `full`: complete product-page data (storefront catalogue loading). */
+    view: z.enum(['card', 'full']).default('card'),
+  })
+  .superRefine(priceRange, ALWAYS_REFINE)
+
+/** GET /admin/products — every status, newest first by default. */
+export const adminProductListQuerySchema = paginationQuerySchema
+  .extend({ ...listFields, status: z.enum(PRODUCT_STATUSES).optional(), sort: z.enum(PRODUCT_SORTS).default('newest') })
+  .superRefine(priceRange, ALWAYS_REFINE)

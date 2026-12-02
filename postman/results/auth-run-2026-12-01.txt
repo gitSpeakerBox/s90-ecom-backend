@@ -1,0 +1,291 @@
+newman
+
+S90 SPORT – Authentication API
+
+Folder 1 · Customer
+Sub-folder Health check
+  GET http://localhost:4100/api/health [200 OK, 1.19kB, 61ms]
+  Pass  status 200
+  Pass  database connected
+
+Sub-folder Register customer (role escalation attempt ignored)
+  POST http://localhost:4100/api/auth/register [201 Created, 1.56kB, 148ms]
+  Pass  status 201
+  Pass  customer created with role customer only
+  Pass  email normalised
+  Pass  CSRF token returned
+  Pass  no password hash in response
+  Pass  session cookie is HttpOnly + SameSite=Strict, path /api
+  Pass  no-store cache header
+
+Sub-folder Register duplicate email → 409
+  POST http://localhost:4100/api/auth/register [409 Conflict, 1.3kB, 32ms]
+  Pass  status 409
+  Pass  error code EMAIL_TAKEN
+
+Sub-folder Register duplicate email, different letter case → 409
+  POST http://localhost:4100/api/auth/register [409 Conflict, 1.3kB, 20ms]
+  Pass  status 409
+  Pass  error code EMAIL_TAKEN
+
+Sub-folder Register invalid data → 400 with every problem
+  POST http://localhost:4100/api/auth/register [400 Bad Request, 1.59kB, 17ms]
+  Pass  status 400
+  Pass  error code VALIDATION_ERROR
+  Pass  reports firstName, email and password
+
+Sub-folder Me (signed in after registration)
+  GET http://localhost:4100/api/auth/me [200 OK, 1.31kB, 18ms]
+  Pass  status 200
+  Pass  same user
+  Pass  same CSRF token as at sign-up
+  Pass  no password hash in response
+
+Sub-folder Logout without CSRF token → 403
+  POST http://localhost:4100/api/auth/logout [403 Forbidden, 1.18kB, 17ms]
+  Pass  status 403
+  Pass  error code CSRF_TOKEN_INVALID
+
+Sub-folder Logout
+  POST http://localhost:4100/api/auth/logout [204 No Content, 1kB, 28ms]
+  Pass  status 204
+  Pass  cookie cleared
+
+Sub-folder Me after logout → 401
+  GET http://localhost:4100/api/auth/me [401 Unauthorized, 1.14kB, 15ms]
+  Pass  status 401
+  Pass  error code UNAUTHENTICATED
+
+Sub-folder Logout again (no session) → 204
+  POST http://localhost:4100/api/auth/logout [204 No Content, 1kB, 6ms]
+  Pass  status 204
+
+Sub-folder Login wrong password → 401
+  POST http://localhost:4100/api/auth/login [401 Unauthorized, 1.36kB, 83ms]
+  Pass  status 401
+  Pass  error code INVALID_CREDENTIALS
+  Pass  no session cookie
+
+Sub-folder Login unknown email → 401 (same answer)
+  POST http://localhost:4100/api/auth/login [401 Unauthorized, 1.36kB, 118ms]
+  Pass  status 401
+  Pass  error code INVALID_CREDENTIALS
+  Pass  same message as wrong password
+
+Sub-folder Login invalid body → 400
+  POST http://localhost:4100/api/auth/login [400 Bad Request, 1.51kB, 5ms]
+  Pass  status 400
+  Pass  error code VALIDATION_ERROR
+
+Sub-folder Login customer
+  POST http://localhost:4100/api/auth/login [200 OK, 1.66kB, 150ms]
+  Pass  status 200
+  Pass  no password hash in response
+  Pass  roles customer
+  Pass  new session cookie
+  Pass  customer cookie value saved for scope test
+
+Sub-folder Me (customer)
+  GET http://localhost:4100/api/auth/me [200 OK, 1.31kB, 10ms]
+  Pass  status 200
+  Pass  signed in
+
+Sub-folder Refresh without CSRF → 403
+  POST http://localhost:4100/api/auth/refresh [403 Forbidden, 1.28kB, 33ms]
+  Pass  status 403
+  Pass  error code CSRF_TOKEN_INVALID
+
+Sub-folder Refresh session (token rotation)
+  POST http://localhost:4100/api/auth/refresh [200 OK, 1.56kB, 10ms]
+  Pass  status 200
+  Pass  new CSRF token
+  Pass  new cookie issued
+
+Sub-folder Me with refreshed session
+  GET http://localhost:4100/api/auth/me [200 OK, 1.31kB, 8ms]
+  Pass  status 200
+  Pass  CSRF token matches refreshed one
+
+Folder 2 · Blocked customer
+Sub-folder Blocked customer, correct password → 403
+  POST http://localhost:4100/api/auth/login [403 Forbidden, 1.39kB, 128ms]
+  Pass  status 403
+  Pass  error code ACCOUNT_BLOCKED
+  Pass  no session cookie
+
+Sub-folder Blocked customer, wrong password → 401 (state not revealed)
+  POST http://localhost:4100/api/auth/login [401 Unauthorized, 1.36kB, 161ms]
+  Pass  status 401
+  Pass  error code INVALID_CREDENTIALS
+
+Folder 3 · Admin & staff
+Sub-folder Admin endpoint without admin session (customer signed in) → 401
+  GET http://localhost:4100/api/admin/auth/me [401 Unauthorized, 1.14kB, 7ms]
+  Pass  status 401
+  Pass  error code UNAUTHENTICATED
+
+Sub-folder Customer session token used as admin cookie → 401
+  GET http://localhost:4100/api/admin/auth/me [401 Unauthorized, 1.25kB, 8ms]
+  Pass  status 401
+  Pass  error code UNAUTHENTICATED
+
+Sub-folder Customer on protected admin path → 401
+  GET http://localhost:4100/api/admin/products [401 Unauthorized, 1.12kB, 4ms]
+  Pass  status 401
+
+Sub-folder Customer credentials on admin login → 403
+  POST http://localhost:4100/api/admin/auth/login [403 Forbidden, 1.39kB, 72ms]
+  Pass  status 403
+  Pass  error code ADMIN_ACCESS_DENIED
+  Pass  no admin cookie
+
+Sub-folder Admin login wrong password → 401
+  POST http://localhost:4100/api/admin/auth/login [401 Unauthorized, 1.36kB, 121ms]
+  Pass  status 401
+  Pass  error code INVALID_CREDENTIALS
+
+Sub-folder Admin login
+  POST http://localhost:4100/api/admin/auth/login [200 OK, 1.85kB, 105ms]
+  Pass  status 200
+  Pass  no password hash in response
+  Pass  admin role from database
+  Pass  all permissions
+  Pass  admin cookie HttpOnly, Strict, path /api/admin
+  Pass  admin session lasts at most 12 h
+
+Sub-folder Admin protected endpoint: me
+  GET http://localhost:4100/api/admin/auth/me [200 OK, 1.48kB, 9ms]
+  Pass  status 200
+  Pass  no password hash in response
+  Pass  admin user
+
+Sub-folder Admin change without CSRF → 403
+  POST http://localhost:4100/api/admin/auth/refresh [403 Forbidden, 1.28kB, 17ms]
+  Pass  status 403
+  Pass  error code CSRF_TOKEN_INVALID
+
+Sub-folder Admin refresh
+  POST http://localhost:4100/api/admin/auth/refresh [200 OK, 1.74kB, 22ms]
+  Pass  status 200
+
+Sub-folder Unknown protected admin path with admin session → 404 (after auth)
+  GET http://localhost:4100/api/admin/does-not-exist [404 Not Found, 1.13kB, 18ms]
+  Pass  status 404
+
+Sub-folder Storefront me still the customer (separate sessions)
+  GET http://localhost:4100/api/auth/me [200 OK, 1.31kB, 16ms]
+  Pass  status 200
+  Pass  customer, not admin
+
+Sub-folder Admin logout
+  POST http://localhost:4100/api/admin/auth/logout [204 No Content, 1.02kB, 26ms]
+  Pass  status 204
+
+Sub-folder Admin me after logout → 401
+  GET http://localhost:4100/api/admin/auth/me [401 Unauthorized, 1.14kB, 4ms]
+  Pass  status 401
+
+Sub-folder Staff login
+  POST http://localhost:4100/api/admin/auth/login [200 OK, 1.79kB, 86ms]
+  Pass  status 200
+  Pass  staff role
+  Pass  staff permissions exclude users:manage and settings:write
+
+Sub-folder Staff protected endpoint: me
+  GET http://localhost:4100/api/admin/auth/me [200 OK, 1.43kB, 7ms]
+  Pass  status 200
+
+Sub-folder Staff logout
+  POST http://localhost:4100/api/admin/auth/logout [204 No Content, 1.02kB, 9ms]
+  Pass  status 204
+
+Folder 4 · Security
+Sub-folder Login from a foreign origin → 403
+  POST http://localhost:4100/api/auth/login [403 Forbidden, 1.08kB, 4ms]
+  Pass  status 403
+  Pass  error code ORIGIN_NOT_ALLOWED
+
+Sub-folder Login from the storefront origin → 200
+  POST http://localhost:4100/api/auth/login [200 OK, 1.72kB, 94ms]
+  Pass  status 200
+  Pass  CORS allows the storefront with credentials
+
+Sub-folder Login rate limit (repeats until 429)
+  POST http://localhost:4100/api/auth/login [401 Unauthorized, 1.36kB, 155ms]
+  -
+  | 'Using "postman.setNextRequest" is deprecated. Use "pm
+  | .execution.setNextRequest()" instead.'
+  -
+
+Attempting to set next request to Login rate limit (repeats until 429)
+
+Sub-folder Login rate limit (repeats until 429)
+  POST http://localhost:4100/api/auth/login [401 Unauthorized, 1.36kB, 134ms]
+  -
+  | 'Using "postman.setNextRequest" is deprecated. Use "pm
+  | .execution.setNextRequest()" instead.'
+  -
+
+Attempting to set next request to Login rate limit (repeats until 429)
+
+Sub-folder Login rate limit (repeats until 429)
+  POST http://localhost:4100/api/auth/login [401 Unauthorized, 1.36kB, 133ms]
+  -
+  | 'Using "postman.setNextRequest" is deprecated. Use "pm
+  | .execution.setNextRequest()" instead.'
+  -
+
+Attempting to set next request to Login rate limit (repeats until 429)
+
+Sub-folder Login rate limit (repeats until 429)
+  POST http://localhost:4100/api/auth/login [401 Unauthorized, 1.36kB, 167ms]
+  -
+  | 'Using "postman.setNextRequest" is deprecated. Use "pm
+  | .execution.setNextRequest()" instead.'
+  -
+
+Attempting to set next request to Login rate limit (repeats until 429)
+
+Sub-folder Login rate limit (repeats until 429)
+  POST http://localhost:4100/api/auth/login [401 Unauthorized, 1.36kB, 97ms]
+  -
+  | 'Using "postman.setNextRequest" is deprecated. Use "pm
+  | .execution.setNextRequest()" instead.'
+  -
+
+Attempting to set next request to Login rate limit (repeats until 429)
+
+Sub-folder Login rate limit (repeats until 429)
+  POST http://localhost:4100/api/auth/login [429 Too Many Requests, 1.42kB, 7ms]
+  Pass  429 after 5 failed attempts
+  Pass  error code TOO_MANY_REQUESTS
+  Pass  limit is 5 failures per email and IP
+  Pass  RateLimit headers
+
+Sub-folder Other accounts unaffected by that limit
+  GET http://localhost:4100/api/auth/me [200 OK, 1.31kB, 6ms]
+  Pass  status 200
+
+Sub-folder Final logout
+  POST http://localhost:4100/api/auth/logout [204 No Content, 1kB, 7ms]
+  Pass  status 204
+
+------------------------------------------------------------------
+|                         |          executed |           failed |
+--------------------------+-------------------+-------------------
+|              iterations |                 1 |                0 |
+--------------------------+-------------------+-------------------
+|                requests |                46 |                0 |
+--------------------------+-------------------+-------------------
+|            test-scripts |                46 |                0 |
+--------------------------+-------------------+-------------------
+|      prerequest-scripts |                 2 |                0 |
+--------------------------+-------------------+-------------------
+|              assertions |                96 |                0 |
+------------------------------------------------------------------
+| total run duration: 6.6s                                       |
+------------------------------------------------------------------
+| total data received: 9.34kB (approx)                           |
+------------------------------------------------------------------
+| average response time: 52ms [min: 4ms, max: 167ms, s.d.: 54ms] |
+------------------------------------------------------------------

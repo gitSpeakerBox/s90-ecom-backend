@@ -3,10 +3,13 @@
 Node.js + Express + TypeScript API for the S90 SPORT store, backed by MongoDB
 Atlas (Mongoose) and validated with Zod.
 
-**Status: Step 2 — database schemas.** Foundation (configuration, database
-connection, security middleware, error handling, health check) plus the
-Mongoose models, TypeScript types and request validation for all collections.
-API endpoints, authentication, payments and image uploads are not implemented yet.
+**Status: Step 4 — product management.** Foundation (configuration, database
+connection, security middleware, error handling, health check), the Mongoose
+models, TypeScript types and request validation for all collections,
+cookie-based authentication for customers, staff and admins
+(**[docs/AUTH-API.md](docs/AUTH-API.md)**), and the product API with Cloudinary
+image uploads (**[docs/PRODUCTS-API.md](docs/PRODUCTS-API.md)**). Category, badge,
+banner, order and customer endpoints and payments are not implemented yet.
 
 ## Requirements
 
@@ -59,6 +62,8 @@ curl http://localhost:4000/api/health
 | `npm start` | Run the compiled server (`dist/server.js`); use after `npm run build` |
 | `npm run db:indexes` | Create / update all database indexes (compiled build). Run once per environment and after index changes |
 | `npm run db:indexes:dev` | Same, from the TypeScript sources |
+| `npm run admin:create` | Create an Admin dashboard account (interactive, or via environment variables; `-- --role staff`, `-- --promote`). See [docs/AUTH-API.md](docs/AUTH-API.md#creating-admin-accounts) |
+| `npm run admin:create:dev` | Same, from the TypeScript sources |
 
 Production: `npm ci && npm run build && NODE_ENV=production npm start`.
 
@@ -75,16 +80,16 @@ platform) take precedence over `.env`.
 | `PORT` | no (default `4000`) | HTTP port |
 | `MONGODB_URI` | **yes** | MongoDB connection string (`mongodb+srv://…` for Atlas). Include the database name, e.g. `/s90sport` |
 | `FRONTEND_URL` | **yes** | Allowed browser origin(s) for CORS, comma-separated, no trailing slash, e.g. `http://localhost:5173,https://s90sport.com` |
-| `JWT_SECRET` | **yes in production** | Secret for signing auth tokens (min. 32 characters). Not used until authentication is built |
-| `CLOUDINARY_CLOUD_NAME` | no | Cloudinary account (images). Set all three or none. Not used yet |
+| `COOKIE_SAMESITE` | no (default `strict`) | SameSite of the session cookies: `strict`, `lax`, or `none` (only if the frontend is on a different site; requires HTTPS) |
+| `COOKIE_SECURE` | no (default `true` in production) | Secure flag of the session cookies; cannot be `false` in production |
+| `TRUST_PROXY` | no (default `0`) | Number of reverse proxies / load balancers in front of the API (correct client IPs for rate limiting) |
+| `CLOUDINARY_CLOUD_NAME` | for image uploads | Cloudinary account (Dashboard → API Keys). Set all three or none; without them image endpoints answer 503 |
 | `CLOUDINARY_API_KEY` | no | 〃 |
-| `CLOUDINARY_API_SECRET` | no | 〃 |
+| `CLOUDINARY_API_SECRET` | 〃 | 〃 — server-side only, never sent to the browser |
+| `CLOUDINARY_FOLDER` | no (default `s90sport`) | Media-library folder; product images go to `<folder>/products` |
 
-Generate a JWT secret:
-
-```bash
-node -e "console.log(require('crypto').randomBytes(48).toString('hex'))"
-```
+Authentication uses server-side sessions (random tokens, stored hashed), so no signing secret is needed.
+`JWT_SECRET` from earlier versions of `.env.example` is no longer used and can be removed.
 
 `.env` is git-ignored. Never commit real credentials; only `.env.example` (names, no values) is tracked.
 
@@ -112,20 +117,32 @@ s90ecom-backend/
 │   ├── app.ts                # Express app: request ID, helmet, CORS, JSON, logging, routes, errors
 │   ├── config/env.ts         # centralized, Zod-validated environment configuration
 │   ├── db/mongoose.ts        # reusable MongoDB connection (connect, status, ping, disconnect)
-│   ├── models/               # 12 Mongoose models + shared sub-schemas and JSON plugin
+│   ├── db/transaction.ts     # runInTransaction (replica set / Atlas)
+│   ├── auth/                 # passwords (Argon2id), session tokens, cookies, account rules
+│   ├── services/             # product.service.ts (catalogue + admin), imageStorage.ts (Cloudinary)
+│   ├── models/               # 13 Mongoose models + shared sub-schemas and JSON plugin
 │   ├── validation/           # Zod request schemas (products, catalog, accounts, orders, settings)
 │   ├── types/                # enums, document types, request/response DTOs
-│   ├── scripts/syncIndexes.ts# npm run db:indexes
+│   ├── scripts/              # syncIndexes.ts (db:indexes), createAdmin.ts (admin:create)
 │   ├── middleware/
 │   │   ├── requestId.ts      # X-Request-Id on every request/response
 │   │   ├── notFound.ts       # JSON 404 for unknown routes
-│   │   └── errorHandler.ts   # central error handler (one JSON error shape)
+│   │   ├── errorHandler.ts   # central error handler (one JSON error shape)
+│   │   ├── auth.ts           # requireSession, requireCsrf, requirePermission
+│   │   ├── originCheck.ts    # rejects state-changing requests from other origins
+│   │   ├── rateLimit.ts      # login / register / refresh limits
+│   │   └── upload.ts         # multipart image parsing (memory, size/count limits)
 │   ├── routes/
 │   │   ├── index.ts          # /api router (feature routers are added here)
-│   │   └── health.routes.ts  # GET /api/health
+│   │   ├── health.routes.ts  # GET /api/health
+│   │   ├── auth.routes.ts    # /api/auth and /api/admin/auth
+│   │   ├── products.routes.ts# /api/products (public catalogue)
+│   │   └── admin/            # /api/admin (everything after /auth requires an admin session), products.routes.ts
 │   └── utils/
 │       ├── AppError.ts       # expected, client-facing errors
 │       └── logger.ts         # minimal application logger
+├── docs/                     # AUTH-API.md, PRODUCTS-API.md
+├── postman/                  # Postman collections, environment template, image fixtures, latest runs
 ├── .env.example              # variable names (no values)
 ├── tsconfig.json             # strict TypeScript (NodeNext ESM)
 ├── tsconfig.build.json       # production build
@@ -134,7 +151,7 @@ s90ecom-backend/
 
 ## Data model
 
-Twelve collections (`src/models`), no seed data:
+Thirteen collections (`src/models`), no seed data:
 
 | Model | Purpose | Key relations / rules |
 |---|---|---|
@@ -142,7 +159,8 @@ Twelve collections (`src/models`), no seed data:
 | Category | One collection for jerseys and shoes (the storefront's "collections") | optional `parentId` → Category; unique `slug`; unique name per type (case-insensitive) |
 | Badge | Normal badges and sponsor badges (`type`) | sponsor badges need a logo |
 | Banner | Hero and sub banners (`kind` + `placement`) | optional `categoryId` → Category, or `link` |
-| User | Customers, staff, admins (`roles`) | Argon2id/bcrypt `passwordHash` only (plaintext rejected), never selected or serialised |
+| User | Customers, staff, admins (`roles`) | Argon2id/bcrypt `passwordHash` only (plaintext rejected), never selected or serialised; failed-login counter and temporary lock |
+| Session | Signed-in browsers (storefront or Admin) | `userId` → User; SHA-256 `tokenHash` only; deleted automatically after expiry (TTL index) |
 | Address | Saved delivery addresses | `userId` → User; one default per user |
 | Wishlist | One per user | `items[].productId` → Product |
 | Order | Orders with item **snapshots** (prices, options, badges at purchase) | optional `userId` (guest checkout); totals validated; sequential `orderNumber` |
@@ -164,17 +182,24 @@ Checkout requests never contain prices — the server prices every order line.
 - **Request IDs**: each request gets an `X-Request-Id` (a well-formed incoming one from a proxy is reused);
   it appears in request logs and error responses.
 - **Security**: helmet security headers, `X-Powered-By` disabled, CORS restricted to `FRONTEND_URL`
-  (credentials allowed for future cookie-based auth), JSON bodies limited to 1 MB.
+  (with credentials), JSON bodies limited to 1 MB, state-changing requests from other origins rejected.
+- **Authentication**: HttpOnly session cookies + `X-CSRF-Token` header; protect routes with
+  `auth.requireSession('customer' | 'admin')`, `auth.requireCsrf` and `auth.requirePermission(...)`.
+  Never read roles from the request. Details: [docs/AUTH-API.md](docs/AUTH-API.md).
 - **Logging**: concise request logs in development, Apache combined format (with request ID) in production.
 - **Shutdown**: on `SIGINT`/`SIGTERM` the server stops accepting requests, finishes in-flight ones,
   closes the MongoDB connection and exits (forced after 10 s).
 - **Indexes**: Mongoose builds schema indexes automatically in development only; in production run `npm run db:indexes`.
 - **Duplicates**: unique-index violations return `409 DUPLICATE_KEY` with the conflicting fields.
 - **Money**: QAR amounts stored as numbers with at most 2 decimals (`src/utils/money.ts`).
+- **PATCH bodies**: build update schemas with `partialUpdate()` (no defaults), so fields that are not sent keep their values.
+- **Transactions**: wrap writes that must succeed together in `runInTransaction()`. Atlas supports them; a standalone
+  local MongoDB runs them without a transaction in development (warning) and refuses in production.
+- **Images**: only through `ImageStorage` (Cloudinary); MongoDB stores URL + public ID, never file data.
 
 ## Not included yet
 
-Authentication (JWT secret is already validated for production), API endpoints for products, categories,
-badges, banners, orders and customers, the order pricing service, Cloudinary uploads, payment integration,
-rate limiting and automated tests.
+API endpoints for categories, badges, banners, checkout/orders (customers can already read their own orders: `/api/account/orders`) and Admin customer management, storefront filter facets,
+the order pricing service, password reset / email verification (needs an email service), Google and phone sign-in,
+Cloudinary uploads, payment integration, a shared rate-limit store for multiple API instances, and an automated test suite in the repository.
 These are planned as the next steps.

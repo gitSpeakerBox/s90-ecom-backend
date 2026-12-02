@@ -39,7 +39,11 @@ export const JERSEY_VERSIONS = ['stadium', 'authentic'] as const
 export type JerseyVersion = (typeof JERSEY_VERSIONS)[number]
 
 /** Kinds of paid add-ons an order line can carry. */
-export const ORDER_OPTION_CODES = ['authentic_version', 'name_number', 'shorts'] as const
+/** Optional jersey add-ons a customer can choose (one per line). */
+export const JERSEY_ADD_ONS = ['shorts', 'track'] as const
+export type JerseyAddOn = (typeof JERSEY_ADD_ONS)[number]
+
+export const ORDER_OPTION_CODES =['authentic_version', 'name_number', 'shorts', 'track'] as const
 export type OrderOptionCode = (typeof ORDER_OPTION_CODES)[number]
 
 export const BADGE_TYPES = ['normal', 'sponsor'] as const
@@ -76,6 +80,60 @@ export type UserStatus = (typeof USER_STATUSES)[number]
 
 export const AUTH_PROVIDERS = ['email', 'phone', 'google'] as const
 export type AuthProvider = (typeof AUTH_PROVIDERS)[number]
+
+/* ───────────── Authentication ───────────── */
+
+/** Roles that may sign in to the Admin dashboard. */
+export const ADMIN_ROLES = ['staff', 'admin'] as const satisfies readonly UserRole[]
+export type AdminRole = (typeof ADMIN_ROLES)[number]
+
+/** A session belongs either to the storefront or to the Admin dashboard (separate cookies, separate lifetimes). */
+export const SESSION_SCOPES = ['customer', 'admin'] as const
+export type SessionScope = (typeof SESSION_SCOPES)[number]
+
+const MINUTE = 60_000
+const HOUR = 60 * MINUTE
+const DAY = 24 * HOUR
+
+/** Session lifetimes: `idleMs` since the last request, `absoluteMs` since sign-in (refresh cannot extend it). */
+export const SESSION_LIFETIMES: Record<SessionScope, { idleMs: number; absoluteMs: number }> = {
+  customer: { idleMs: 7 * DAY, absoluteMs: 30 * DAY },
+  admin: { idleMs: 2 * HOUR, absoluteMs: 12 * HOUR },
+}
+
+export const AUTH_LIMITS = {
+  /** Consecutive failed passwords before the account is temporarily locked (protects against distributed guessing). */
+  maxFailedLogins: 10,
+  lockoutMs: 15 * MINUTE,
+  /** How often an active session's idle expiry is pushed forward (avoids a database write on every request). */
+  sessionTouchIntervalMs: 5 * MINUTE,
+  /** Minimum password length for staff and admin accounts (customers: 8). */
+  adminPasswordMin: 12,
+} as const
+
+/**
+ * Admin permissions by role. Routes check permissions, never roles sent by the
+ * client. Admins have every permission; staff run the shop day to day but
+ * cannot manage accounts/roles or store settings.
+ */
+export const ADMIN_PERMISSIONS = [
+  'dashboard:read',
+  'products:read',
+  'products:write',
+  'catalog:write',
+  'orders:read',
+  'orders:write',
+  'customers:read',
+  'coupons:write',
+  'settings:write',
+  'users:manage',
+] as const
+export type AdminPermission = (typeof ADMIN_PERMISSIONS)[number]
+
+export const ROLE_PERMISSIONS: Record<AdminRole, readonly AdminPermission[]> = {
+  admin: ADMIN_PERMISSIONS,
+  staff: ['dashboard:read', 'products:read', 'products:write', 'catalog:write', 'orders:read', 'orders:write', 'customers:read', 'coupons:write'],
+}
 
 /* ───────────── Orders & payments ───────────── */
 
@@ -119,6 +177,8 @@ export const LIMITS = {
   slugMax: 120,
   skuMax: 64,
   imagesPerProduct: 12,
+  /** Largest accepted image upload (bytes). */
+  imageMaxBytes: 5 * 1024 * 1024,
   variantsPerProduct: 30,
   orderItemsMax: 50,
   quantityMax: 99,

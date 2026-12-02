@@ -52,17 +52,27 @@ const schema = z
       .trim()
       .regex(/^mongodb(\+srv)?:\/\/\S+$/, 'must be a mongodb:// or mongodb+srv:// connection string'),
     FRONTEND_URL: urlList,
-    JWT_SECRET: optional(z.string().min(32, 'must be at least 32 characters')),
+    /** SameSite attribute of the session cookies. `none` only when the frontend runs on a different site (requires HTTPS). */
+    COOKIE_SAMESITE: optional(z.enum(['strict', 'lax', 'none'], { error: 'must be strict, lax or none' })),
+    /** Secure attribute of the session cookies; defaults to true in production. */
+    COOKIE_SECURE: optional(z.enum(['true', 'false'], { error: 'must be true or false' })),
+    /** Number of reverse proxies in front of the API (for client IPs in rate limiting); 0 when exposed directly. */
+    TRUST_PROXY: optional(z.coerce.number({ error: 'must be a number' }).int().min(0).max(10)),
     CLOUDINARY_CLOUD_NAME: optional(z.string()),
     CLOUDINARY_API_KEY: optional(z.string()),
     CLOUDINARY_API_SECRET: optional(z.string()),
+    /** Root folder for uploads in the Cloudinary media library. */
+    CLOUDINARY_FOLDER: optional(z.string().trim().regex(/^[\w-]+(\/[\w-]+)*$/, 'must be a folder path like s90sport')),
   })
 
 /** Rules that span several variables. Checked on the raw values so they are reported together with field errors. */
 function crossFieldIssues(raw: NodeJS.ProcessEnv): string[] {
   const set = (key: string) => Boolean(raw[key]?.trim())
   const issues: string[] = []
-  if ((raw.NODE_ENV ?? '').trim() === 'production' && !set('JWT_SECRET')) issues.push('JWT_SECRET is required in production')
+  const production = (raw.NODE_ENV ?? '').trim() === 'production'
+  const secure = raw.COOKIE_SECURE?.trim() ? raw.COOKIE_SECURE.trim() === 'true' : production
+  if ((raw.COOKIE_SAMESITE ?? '').trim() === 'none' && !secure) issues.push('COOKIE_SAMESITE=none requires COOKIE_SECURE=true (HTTPS)')
+  if (production && raw.COOKIE_SECURE?.trim() === 'false') issues.push('COOKIE_SECURE cannot be false in production')
   const cloudinary = ['CLOUDINARY_CLOUD_NAME', 'CLOUDINARY_API_KEY', 'CLOUDINARY_API_SECRET']
   if (cloudinary.some(set) && !cloudinary.every(set)) {
     issues.push('CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY and CLOUDINARY_API_SECRET must be set together (or not at all)')
@@ -76,8 +86,10 @@ export interface AppConfig {
   port: number
   mongodbUri: string
   frontendOrigins: string[]
-  jwtSecret: string | undefined
-  cloudinary: { cloudName: string; apiKey: string; apiSecret: string } | null
+  /** Number of trusted reverse proxies (Express "trust proxy"). */
+  trustProxy: number
+  cookies: { sameSite: 'strict' | 'lax' | 'none'; secure: boolean }
+  cloudinary: { cloudName: string; apiKey: string; apiSecret: string; folder: string } | null
 }
 
 export class ConfigError extends Error {
@@ -106,10 +118,11 @@ export function loadConfig(): AppConfig {
     port: env.PORT,
     mongodbUri: env.MONGODB_URI,
     frontendOrigins: env.FRONTEND_URL,
-    jwtSecret: env.JWT_SECRET,
+    trustProxy: env.TRUST_PROXY ?? 0,
+    cookies: { sameSite: env.COOKIE_SAMESITE ?? 'strict', secure: env.COOKIE_SECURE ? env.COOKIE_SECURE === 'true' : env.NODE_ENV === 'production' },
     cloudinary:
       env.CLOUDINARY_CLOUD_NAME && env.CLOUDINARY_API_KEY && env.CLOUDINARY_API_SECRET
-        ? { cloudName: env.CLOUDINARY_CLOUD_NAME, apiKey: env.CLOUDINARY_API_KEY, apiSecret: env.CLOUDINARY_API_SECRET }
+        ? { cloudName: env.CLOUDINARY_CLOUD_NAME, apiKey: env.CLOUDINARY_API_KEY, apiSecret: env.CLOUDINARY_API_SECRET, folder: env.CLOUDINARY_FOLDER ?? 's90sport' }
         : null,
   }
 }

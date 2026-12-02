@@ -133,7 +133,9 @@ export const orderSchema = new Schema<OrderDoc>(
     discount: { type: discountSchema, default: () => ({ amount: 0 }) },
     shippingFee: { ...moneyField(true) },
     total: { ...moneyField(true) },
-    currency: { type: String, required: true, enum: [BASE_CURRENCY], default: BASE_CURRENCY, immutable: true },
+    // Only QAR is allowed (single-value enum). Not `immutable`: with a default and strict 'throw',
+    // Mongoose 9 then rejects every save of a loaded document.
+    currency: { type: String, required: true, enum: [BASE_CURRENCY], default: BASE_CURRENCY },
     displayCurrency: { type: String, enum: CURRENCY_CODES },
     exchangeRate: { type: Number, min: 0 },
     status: { type: String, required: true, enum: ORDER_STATUSES, default: 'processing' },

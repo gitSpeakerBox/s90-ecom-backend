@@ -1,13 +1,38 @@
 import { Router } from 'express'
+import { createSessionCookies } from '../auth/cookies.js'
 import type { AppConfig } from '../config/env.js'
+import { createAuthMiddleware } from '../middleware/auth.js'
+import { createAuthRateLimiters } from '../middleware/rateLimit.js'
+import { createAccountRouter } from './account.routes.js'
+import { createAdminRouter } from './admin/index.js'
+import { createAuthRouter } from './auth.routes.js'
+import { createCategoriesRouter, createCheckoutRouter } from './catalog.routes.js'
 import { createHealthRouter } from './health.routes.js'
+import { createProductsRouter } from './products.routes.js'
+import { createCloudinaryStorage, unconfiguredStorage } from '../services/imageStorage.js'
 
 /**
  * All API routes, mounted under /api by the app.
- * Feature routers (auth, products, categories, orders…) will be added here.
+ * Feature routers (products, categories, orders...) will be added here.
  */
 export function createApiRouter(config: AppConfig): Router {
+  const cookies = createSessionCookies(config.cookies)
+  const deps = {
+    cookies,
+    auth: createAuthMiddleware(cookies),
+    limiters: createAuthRateLimiters(),
+    // Images go to Cloudinary when it is configured; otherwise image endpoints answer 503.
+    storage: config.cloudinary ? createCloudinaryStorage(config.cloudinary) : unconfiguredStorage,
+    storageConfigured: config.cloudinary !== null,
+  }
+
   const router = Router()
   router.use('/health', createHealthRouter(config.nodeEnv))
+  router.use('/auth', createAuthRouter(deps))
+  router.use('/products', createProductsRouter())
+  router.use('/categories', createCategoriesRouter())
+  router.use('/checkout', createCheckoutRouter())
+  router.use('/account', createAccountRouter(deps.auth))
+  router.use('/admin', createAdminRouter(deps))
   return router
 }

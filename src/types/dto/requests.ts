@@ -26,6 +26,9 @@ import type {
   updateCouponSchema,
   updateOrderStatusSchema,
   updateProductSchema,
+  variantAvailabilitySchema,
+  imageOrderSchema,
+  imageReferenceSchema,
   updateProfileSchema,
   updateSettingSchema,
   userListQuerySchema,
@@ -44,6 +47,9 @@ export type UpdateProductRequest = z.infer<typeof updateProductSchema>
 export type ProductStatusUpdateRequest = z.infer<typeof productStatusUpdateSchema>
 export type ProductListQuery = z.infer<typeof productListQuerySchema>
 export type AdminProductListQuery = z.infer<typeof adminProductListQuerySchema>
+export type VariantAvailabilityRequest = z.infer<typeof variantAvailabilitySchema>
+export type ImageOrderRequest = z.infer<typeof imageOrderSchema>
+export type ImageReferenceRequest = z.infer<typeof imageReferenceSchema>
 
 // Categories, badges, banners
 export type CreateCategoryRequest = z.infer<typeof createCategorySchema>

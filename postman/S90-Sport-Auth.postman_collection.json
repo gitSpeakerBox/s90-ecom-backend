@@ -1,0 +1,1750 @@
+{
+  "info": {
+    "_postman_id": "6f1d0b52-3d3e-4f0e-9a51-0c90a7e5e003",
+    "name": "S90 SPORT – Authentication API",
+    "description": "Step 3 authentication tests (storefront and Admin). Run against a local API with the S90 SPORT – Local environment. adminEmail/adminPassword and staffEmail/staffPassword must be accounts created with `npm run admin:create`; blockedEmail/blockedPassword a customer whose status is `blocked`. No credentials are stored in this collection.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "1 · Customer",
+      "item": [
+        {
+          "name": "Health check",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.text() ? pm.response.json() : {};",
+                  "const status = (c) => pm.test(`status ${c}`, () => pm.response.to.have.status(c));",
+                  "const code = (c) => pm.test(`error code ${c}`, () => pm.expect(body.error && body.error.code).to.eql(c));",
+                  "const noHash = () => pm.test('no password hash in response', () => pm.expect(pm.response.text()).to.not.match(/passwordHash|\\$argon2/));",
+                  "const setCookie = () => { const h = pm.response.headers.all().filter(x => x.key.toLowerCase() === 'set-cookie').map(x => x.value); return h.join('\\n'); };",
+                  "status(200);",
+                  "pm.test('database connected', () => pm.expect(body.database.status).to.eql('connected'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/health",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "health"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Register customer (role escalation attempt ignored)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.text() ? pm.response.json() : {};",
+                  "const status = (c) => pm.test(`status ${c}`, () => pm.response.to.have.status(c));",
+                  "const code = (c) => pm.test(`error code ${c}`, () => pm.expect(body.error && body.error.code).to.eql(c));",
+                  "const noHash = () => pm.test('no password hash in response', () => pm.expect(pm.response.text()).to.not.match(/passwordHash|\\$argon2/));",
+                  "const setCookie = () => { const h = pm.response.headers.all().filter(x => x.key.toLowerCase() === 'set-cookie').map(x => x.value); return h.join('\\n'); };",
+                  "status(201);",
+                  "pm.test('customer created with role customer only', () => pm.expect(body.data.user.roles).to.eql(['customer']));",
+                  "pm.test('email normalised', () => pm.expect(body.data.user.email).to.eql(pm.collectionVariables.get('customerEmail')));",
+                  "pm.test('CSRF token returned', () => pm.expect(body.data.csrfToken).to.be.a('string').and.have.length.above(20));",
+                  "noHash();",
+                  "pm.test('session cookie is HttpOnly + SameSite=Strict, path /api', () => { const c = setCookie(); pm.expect(c).to.match(/s90_sid=/); pm.expect(c).to.match(/HttpOnly/i); pm.expect(c).to.match(/SameSite=Strict/i); pm.expect(c).to.match(/Path=\\/api(;|$)/); });",
+                  "pm.test('no-store cache header', () => pm.expect(pm.response.headers.get('Cache-Control')).to.eql('no-store'));",
+                  "pm.collectionVariables.set('csrfToken', body.data.csrfToken);"
+                ]
+              }
+            },
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);",
+                  "pm.collectionVariables.set('customerEmail', `postman.${id}@example.test`);",
+                  "pm.collectionVariables.set('customerPassword', 'Pw' + Math.random().toString(36).slice(2, 12) + 'x9A');"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/register",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "register"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"firstName\": \"Test\",\n  \"lastName\": \"Customer\",\n  \"email\": \"{{customerEmail}}\",\n  \"password\": \"{{customerPassword}}\",\n  \"roles\": [\n    \"admin\"\n  ],\n  \"status\": \"active\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Register duplicate email → 409",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.text() ? pm.response.json() : {};",
+                  "const status = (c) => pm.test(`status ${c}`, () => pm.response.to.have.status(c));",
+                  "const code = (c) => pm.test(`error code ${c}`, () => pm.expect(body.error && body.error.code).to.eql(c));",
+                  "const noHash = () => pm.test('no password hash in response', () => pm.expect(pm.response.text()).to.not.match(/passwordHash|\\$argon2/));",
+                  "const setCookie = () => { const h = pm.response.headers.all().filter(x => x.key.toLowerCase() === 'set-cookie').map(x => x.value); return h.join('\\n'); };",
+                  "status(409);",
+                  "code('EMAIL_TAKEN');"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/register",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "register"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"firstName\": \"Other\",\n  \"email\": \"{{customerEmail}}\",\n  \"password\": \"Another1Password\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Register duplicate email, different letter case → 409",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.text() ? pm.response.json() : {};",
+                  "const status = (c) => pm.test(`status ${c}`, () => pm.response.to.have.status(c));",
+                  "const code = (c) => pm.test(`error code ${c}`, () => pm.expect(body.error && body.error.code).to.eql(c));",
+                  "const noHash = () => pm.test('no password hash in response', () => pm.expect(pm.response.text()).to.not.match(/passwordHash|\\$argon2/));",
+                  "const setCookie = () => { const h = pm.response.headers.all().filter(x => x.key.toLowerCase() === 'set-cookie').map(x => x.value); return h.join('\\n'); };",
+                  "status(409);",
+                  "code('EMAIL_TAKEN');"
+                ]
+              }
+            },
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.request.body.raw = pm.request.body.raw.replace(pm.collectionVariables.get('customerEmail'), pm.collectionVariables.get('customerEmail').toUpperCase());"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/register",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "register"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"firstName\": \"Other\",\n  \"email\": \"  {{customerEmail}}  \",\n  \"password\": \"Another1Password\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Register invalid data → 400 with every problem",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.text() ? pm.response.json() : {};",
+                  "const status = (c) => pm.test(`status ${c}`, () => pm.response.to.have.status(c));",
+                  "const code = (c) => pm.test(`error code ${c}`, () => pm.expect(body.error && body.error.code).to.eql(c));",
+                  "const noHash = () => pm.test('no password hash in response', () => pm.expect(pm.response.text()).to.not.match(/passwordHash|\\$argon2/));",
+                  "const setCookie = () => { const h = pm.response.headers.all().filter(x => x.key.toLowerCase() === 'set-cookie').map(x => x.value); return h.join('\\n'); };",
+                  "status(400);",
+                  "code('VALIDATION_ERROR');",
+                  "pm.test('reports firstName, email and password', () => { const p = body.error.details.map(d => d.path); ['firstName','email','password'].forEach(f => pm.expect(p).to.include(f)); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/register",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "register"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"firstName\": \"\",\n  \"email\": \"not-an-email\",\n  \"password\": \"short\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Me (signed in after registration)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.text() ? pm.response.json() : {};",
+                  "const status = (c) => pm.test(`status ${c}`, () => pm.response.to.have.status(c));",
+                  "const code = (c) => pm.test(`error code ${c}`, () => pm.expect(body.error && body.error.code).to.eql(c));",
+                  "const noHash = () => pm.test('no password hash in response', () => pm.expect(pm.response.text()).to.not.match(/passwordHash|\\$argon2/));",
+                  "const setCookie = () => { const h = pm.response.headers.all().filter(x => x.key.toLowerCase() === 'set-cookie').map(x => x.value); return h.join('\\n'); };",
+                  "status(200);",
+                  "pm.test('same user', () => pm.expect(body.data.user.email).to.eql(pm.collectionVariables.get('customerEmail')));",
+                  "pm.test('same CSRF token as at sign-up', () => pm.expect(body.data.csrfToken).to.eql(pm.collectionVariables.get('csrfToken')));",
+                  "noHash();"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/me",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "me"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Logout without CSRF token → 403",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.text() ? pm.response.json() : {};",
+                  "const status = (c) => pm.test(`status ${c}`, () => pm.response.to.have.status(c));",
+                  "const code = (c) => pm.test(`error code ${c}`, () => pm.expect(body.error && body.error.code).to.eql(c));",
+                  "const noHash = () => pm.test('no password hash in response', () => pm.expect(pm.response.text()).to.not.match(/passwordHash|\\$argon2/));",
+                  "const setCookie = () => { const h = pm.response.headers.all().filter(x => x.key.toLowerCase() === 'set-cookie').map(x => x.value); return h.join('\\n'); };",
+                  "status(403);",
+                  "code('CSRF_TOKEN_INVALID');"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/logout",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "logout"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Logout",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.text() ? pm.response.json() : {};",
+                  "const status = (c) => pm.test(`status ${c}`, () => pm.response.to.have.status(c));",
+                  "const code = (c) => pm.test(`error code ${c}`, () => pm.expect(body.error && body.error.code).to.eql(c));",
+                  "const noHash = () => pm.test('no password hash in response', () => pm.expect(pm.response.text()).to.not.match(/passwordHash|\\$argon2/));",
+                  "const setCookie = () => { const h = pm.response.headers.all().filter(x => x.key.toLowerCase() === 'set-cookie').map(x => x.value); return h.join('\\n'); };",
+                  "status(204);",
+                  "pm.test('cookie cleared', () => pm.expect(setCookie()).to.match(/s90_sid=;/));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-CSRF-Token",
+                "value": "{{csrfToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/logout",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "logout"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Me after logout → 401",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.text() ? pm.response.json() : {};",
+                  "const status = (c) => pm.test(`status ${c}`, () => pm.response.to.have.status(c));",
+                  "const code = (c) => pm.test(`error code ${c}`, () => pm.expect(body.error && body.error.code).to.eql(c));",
+                  "const noHash = () => pm.test('no password hash in response', () => pm.expect(pm.response.text()).to.not.match(/passwordHash|\\$argon2/));",
+                  "const setCookie = () => { const h = pm.response.headers.all().filter(x => x.key.toLowerCase() === 'set-cookie').map(x => x.value); return h.join('\\n'); };",
+                  "status(401);",
+                  "code('UNAUTHENTICATED');"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/me",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "me"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Logout again (no session) → 204",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.text() ? pm.response.json() : {};",
+                  "const status = (c) => pm.test(`status ${c}`, () => pm.response.to.have.status(c));",
+                  "const code = (c) => pm.test(`error code ${c}`, () => pm.expect(body.error && body.error.code).to.eql(c));",
+                  "const noHash = () => pm.test('no password hash in response', () => pm.expect(pm.response.text()).to.not.match(/passwordHash|\\$argon2/));",
+                  "const setCookie = () => { const h = pm.response.headers.all().filter(x => x.key.toLowerCase() === 'set-cookie').map(x => x.value); return h.join('\\n'); };",
+                  "status(204);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/logout",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "logout"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Login wrong password → 401",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.text() ? pm.response.json() : {};",
+                  "const status = (c) => pm.test(`status ${c}`, () => pm.response.to.have.status(c));",
+                  "const code = (c) => pm.test(`error code ${c}`, () => pm.expect(body.error && body.error.code).to.eql(c));",
+                  "const noHash = () => pm.test('no password hash in response', () => pm.expect(pm.response.text()).to.not.match(/passwordHash|\\$argon2/));",
+                  "const setCookie = () => { const h = pm.response.headers.all().filter(x => x.key.toLowerCase() === 'set-cookie').map(x => x.value); return h.join('\\n'); };",
+                  "status(401);",
+                  "code('INVALID_CREDENTIALS');",
+                  "pm.test('no session cookie', () => pm.expect(setCookie()).to.not.match(/s90_sid=[A-Za-z0-9_-]/));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "login"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{customerEmail}}\",\n  \"password\": \"Wrong-password-1\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Login unknown email → 401 (same answer)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.text() ? pm.response.json() : {};",
+                  "const status = (c) => pm.test(`status ${c}`, () => pm.response.to.have.status(c));",
+                  "const code = (c) => pm.test(`error code ${c}`, () => pm.expect(body.error && body.error.code).to.eql(c));",
+                  "const noHash = () => pm.test('no password hash in response', () => pm.expect(pm.response.text()).to.not.match(/passwordHash|\\$argon2/));",
+                  "const setCookie = () => { const h = pm.response.headers.all().filter(x => x.key.toLowerCase() === 'set-cookie').map(x => x.value); return h.join('\\n'); };",
+                  "status(401);",
+                  "code('INVALID_CREDENTIALS');",
+                  "pm.test('same message as wrong password', () => pm.expect(body.error.message).to.eql('Incorrect email or password.'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "login"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"nobody.{{$timestamp}}@example.test\",\n  \"password\": \"Wrong-password-1\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Login invalid body → 400",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.text() ? pm.response.json() : {};",
+                  "const status = (c) => pm.test(`status ${c}`, () => pm.response.to.have.status(c));",
+                  "const code = (c) => pm.test(`error code ${c}`, () => pm.expect(body.error && body.error.code).to.eql(c));",
+                  "const noHash = () => pm.test('no password hash in response', () => pm.expect(pm.response.text()).to.not.match(/passwordHash|\\$argon2/));",
+                  "const setCookie = () => { const h = pm.response.headers.all().filter(x => x.key.toLowerCase() === 'set-cookie').map(x => x.value); return h.join('\\n'); };",
+                  "status(400);",
+                  "code('VALIDATION_ERROR');"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "login"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"x\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Login customer",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.text() ? pm.response.json() : {};",
+                  "const status = (c) => pm.test(`status ${c}`, () => pm.response.to.have.status(c));",
+                  "const code = (c) => pm.test(`error code ${c}`, () => pm.expect(body.error && body.error.code).to.eql(c));",
+                  "const noHash = () => pm.test('no password hash in response', () => pm.expect(pm.response.text()).to.not.match(/passwordHash|\\$argon2/));",
+                  "const setCookie = () => { const h = pm.response.headers.all().filter(x => x.key.toLowerCase() === 'set-cookie').map(x => x.value); return h.join('\\n'); };",
+                  "status(200);",
+                  "noHash();",
+                  "pm.test('roles customer', () => pm.expect(body.data.user.roles).to.eql(['customer']));",
+                  "pm.test('new session cookie', () => pm.expect(setCookie()).to.match(/s90_sid=[A-Za-z0-9_-]{43};/));",
+                  "pm.test('customer cookie value saved for scope test', () => pm.expect(pm.cookies.get('s90_sid')).to.be.a('string'));",
+                  "pm.collectionVariables.set('customerToken', pm.cookies.get('s90_sid'));",
+                  "pm.collectionVariables.set('csrfToken', body.data.csrfToken);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "login"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{customerEmail}}\",\n  \"password\": \"{{customerPassword}}\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Me (customer)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.text() ? pm.response.json() : {};",
+                  "const status = (c) => pm.test(`status ${c}`, () => pm.response.to.have.status(c));",
+                  "const code = (c) => pm.test(`error code ${c}`, () => pm.expect(body.error && body.error.code).to.eql(c));",
+                  "const noHash = () => pm.test('no password hash in response', () => pm.expect(pm.response.text()).to.not.match(/passwordHash|\\$argon2/));",
+                  "const setCookie = () => { const h = pm.response.headers.all().filter(x => x.key.toLowerCase() === 'set-cookie').map(x => x.value); return h.join('\\n'); };",
+                  "status(200);",
+                  "pm.test('signed in', () => pm.expect(body.data.user.email).to.eql(pm.collectionVariables.get('customerEmail')));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/me",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "me"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Refresh without CSRF → 403",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.text() ? pm.response.json() : {};",
+                  "const status = (c) => pm.test(`status ${c}`, () => pm.response.to.have.status(c));",
+                  "const code = (c) => pm.test(`error code ${c}`, () => pm.expect(body.error && body.error.code).to.eql(c));",
+                  "const noHash = () => pm.test('no password hash in response', () => pm.expect(pm.response.text()).to.not.match(/passwordHash|\\$argon2/));",
+                  "const setCookie = () => { const h = pm.response.headers.all().filter(x => x.key.toLowerCase() === 'set-cookie').map(x => x.value); return h.join('\\n'); };",
+                  "status(403);",
+                  "code('CSRF_TOKEN_INVALID');"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/refresh",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "refresh"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Refresh session (token rotation)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.text() ? pm.response.json() : {};",
+                  "const status = (c) => pm.test(`status ${c}`, () => pm.response.to.have.status(c));",
+                  "const code = (c) => pm.test(`error code ${c}`, () => pm.expect(body.error && body.error.code).to.eql(c));",
+                  "const noHash = () => pm.test('no password hash in response', () => pm.expect(pm.response.text()).to.not.match(/passwordHash|\\$argon2/));",
+                  "const setCookie = () => { const h = pm.response.headers.all().filter(x => x.key.toLowerCase() === 'set-cookie').map(x => x.value); return h.join('\\n'); };",
+                  "status(200);",
+                  "pm.test('new CSRF token', () => pm.expect(body.data.csrfToken).to.not.eql(pm.collectionVariables.get('csrfToken')));",
+                  "pm.test('new cookie issued', () => pm.expect(setCookie()).to.match(/s90_sid=[A-Za-z0-9_-]{43};/));",
+                  "pm.collectionVariables.set('csrfToken', body.data.csrfToken);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-CSRF-Token",
+                "value": "{{csrfToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/refresh",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "refresh"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Me with refreshed session",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.text() ? pm.response.json() : {};",
+                  "const status = (c) => pm.test(`status ${c}`, () => pm.response.to.have.status(c));",
+                  "const code = (c) => pm.test(`error code ${c}`, () => pm.expect(body.error && body.error.code).to.eql(c));",
+                  "const noHash = () => pm.test('no password hash in response', () => pm.expect(pm.response.text()).to.not.match(/passwordHash|\\$argon2/));",
+                  "const setCookie = () => { const h = pm.response.headers.all().filter(x => x.key.toLowerCase() === 'set-cookie').map(x => x.value); return h.join('\\n'); };",
+                  "status(200);",
+                  "pm.test('CSRF token matches refreshed one', () => pm.expect(body.data.csrfToken).to.eql(pm.collectionVariables.get('csrfToken')));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/me",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "me"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "2 · Blocked customer",
+      "item": [
+        {
+          "name": "Blocked customer, correct password → 403",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.text() ? pm.response.json() : {};",
+                  "const status = (c) => pm.test(`status ${c}`, () => pm.response.to.have.status(c));",
+                  "const code = (c) => pm.test(`error code ${c}`, () => pm.expect(body.error && body.error.code).to.eql(c));",
+                  "const noHash = () => pm.test('no password hash in response', () => pm.expect(pm.response.text()).to.not.match(/passwordHash|\\$argon2/));",
+                  "const setCookie = () => { const h = pm.response.headers.all().filter(x => x.key.toLowerCase() === 'set-cookie').map(x => x.value); return h.join('\\n'); };",
+                  "status(403);",
+                  "code('ACCOUNT_BLOCKED');",
+                  "pm.test('no session cookie', () => pm.expect(setCookie()).to.not.match(/s90_sid=[A-Za-z0-9_-]/));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "login"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{blockedEmail}}\",\n  \"password\": \"{{blockedPassword}}\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Blocked customer, wrong password → 401 (state not revealed)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.text() ? pm.response.json() : {};",
+                  "const status = (c) => pm.test(`status ${c}`, () => pm.response.to.have.status(c));",
+                  "const code = (c) => pm.test(`error code ${c}`, () => pm.expect(body.error && body.error.code).to.eql(c));",
+                  "const noHash = () => pm.test('no password hash in response', () => pm.expect(pm.response.text()).to.not.match(/passwordHash|\\$argon2/));",
+                  "const setCookie = () => { const h = pm.response.headers.all().filter(x => x.key.toLowerCase() === 'set-cookie').map(x => x.value); return h.join('\\n'); };",
+                  "status(401);",
+                  "code('INVALID_CREDENTIALS');"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "login"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{blockedEmail}}\",\n  \"password\": \"Wrong-password-1\"\n}"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "3 · Admin & staff",
+      "item": [
+        {
+          "name": "Admin endpoint without admin session (customer signed in) → 401",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.text() ? pm.response.json() : {};",
+                  "const status = (c) => pm.test(`status ${c}`, () => pm.response.to.have.status(c));",
+                  "const code = (c) => pm.test(`error code ${c}`, () => pm.expect(body.error && body.error.code).to.eql(c));",
+                  "const noHash = () => pm.test('no password hash in response', () => pm.expect(pm.response.text()).to.not.match(/passwordHash|\\$argon2/));",
+                  "const setCookie = () => { const h = pm.response.headers.all().filter(x => x.key.toLowerCase() === 'set-cookie').map(x => x.value); return h.join('\\n'); };",
+                  "status(401);",
+                  "code('UNAUTHENTICATED');"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/admin/auth/me",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "admin",
+                "auth",
+                "me"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Customer session token used as admin cookie → 401",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.text() ? pm.response.json() : {};",
+                  "const status = (c) => pm.test(`status ${c}`, () => pm.response.to.have.status(c));",
+                  "const code = (c) => pm.test(`error code ${c}`, () => pm.expect(body.error && body.error.code).to.eql(c));",
+                  "const noHash = () => pm.test('no password hash in response', () => pm.expect(pm.response.text()).to.not.match(/passwordHash|\\$argon2/));",
+                  "const setCookie = () => { const h = pm.response.headers.all().filter(x => x.key.toLowerCase() === 'set-cookie').map(x => x.value); return h.join('\\n'); };",
+                  "status(401);",
+                  "code('UNAUTHENTICATED');"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Cookie",
+                "value": "s90_admin_sid={{customerToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/admin/auth/me",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "admin",
+                "auth",
+                "me"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Customer on protected admin path → 401",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.text() ? pm.response.json() : {};",
+                  "const status = (c) => pm.test(`status ${c}`, () => pm.response.to.have.status(c));",
+                  "const code = (c) => pm.test(`error code ${c}`, () => pm.expect(body.error && body.error.code).to.eql(c));",
+                  "const noHash = () => pm.test('no password hash in response', () => pm.expect(pm.response.text()).to.not.match(/passwordHash|\\$argon2/));",
+                  "const setCookie = () => { const h = pm.response.headers.all().filter(x => x.key.toLowerCase() === 'set-cookie').map(x => x.value); return h.join('\\n'); };",
+                  "status(401);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/admin/products",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "admin",
+                "products"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Customer credentials on admin login → 403",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.text() ? pm.response.json() : {};",
+                  "const status = (c) => pm.test(`status ${c}`, () => pm.response.to.have.status(c));",
+                  "const code = (c) => pm.test(`error code ${c}`, () => pm.expect(body.error && body.error.code).to.eql(c));",
+                  "const noHash = () => pm.test('no password hash in response', () => pm.expect(pm.response.text()).to.not.match(/passwordHash|\\$argon2/));",
+                  "const setCookie = () => { const h = pm.response.headers.all().filter(x => x.key.toLowerCase() === 'set-cookie').map(x => x.value); return h.join('\\n'); };",
+                  "status(403);",
+                  "code('ADMIN_ACCESS_DENIED');",
+                  "pm.test('no admin cookie', () => pm.expect(setCookie()).to.not.match(/s90_admin_sid=[A-Za-z0-9_-]/));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/admin/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "admin",
+                "auth",
+                "login"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{customerEmail}}\",\n  \"password\": \"{{customerPassword}}\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Admin login wrong password → 401",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.text() ? pm.response.json() : {};",
+                  "const status = (c) => pm.test(`status ${c}`, () => pm.response.to.have.status(c));",
+                  "const code = (c) => pm.test(`error code ${c}`, () => pm.expect(body.error && body.error.code).to.eql(c));",
+                  "const noHash = () => pm.test('no password hash in response', () => pm.expect(pm.response.text()).to.not.match(/passwordHash|\\$argon2/));",
+                  "const setCookie = () => { const h = pm.response.headers.all().filter(x => x.key.toLowerCase() === 'set-cookie').map(x => x.value); return h.join('\\n'); };",
+                  "status(401);",
+                  "code('INVALID_CREDENTIALS');"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/admin/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "admin",
+                "auth",
+                "login"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{adminEmail}}\",\n  \"password\": \"Wrong-password-1\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Admin login",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.text() ? pm.response.json() : {};",
+                  "const status = (c) => pm.test(`status ${c}`, () => pm.response.to.have.status(c));",
+                  "const code = (c) => pm.test(`error code ${c}`, () => pm.expect(body.error && body.error.code).to.eql(c));",
+                  "const noHash = () => pm.test('no password hash in response', () => pm.expect(pm.response.text()).to.not.match(/passwordHash|\\$argon2/));",
+                  "const setCookie = () => { const h = pm.response.headers.all().filter(x => x.key.toLowerCase() === 'set-cookie').map(x => x.value); return h.join('\\n'); };",
+                  "status(200);",
+                  "noHash();",
+                  "pm.test('admin role from database', () => pm.expect(body.data.user.roles).to.include('admin'));",
+                  "pm.test('all permissions', () => ['users:manage','settings:write','products:write'].forEach(p => pm.expect(body.data.permissions).to.include(p)));",
+                  "pm.test('admin cookie HttpOnly, Strict, path /api/admin', () => { const c = setCookie(); pm.expect(c).to.match(/s90_admin_sid=[A-Za-z0-9_-]{43};/); pm.expect(c).to.match(/HttpOnly/i); pm.expect(c).to.match(/SameSite=Strict/i); pm.expect(c).to.match(/Path=\\/api\\/admin/); });",
+                  "pm.test('admin session lasts at most 12 h', () => pm.expect(new Date(body.data.absoluteExpiresAt) - Date.now()).to.be.below(12*3600*1000 + 60000));",
+                  "pm.collectionVariables.set('adminCsrf', body.data.csrfToken);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/admin/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "admin",
+                "auth",
+                "login"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{adminEmail}}\",\n  \"password\": \"{{adminPassword}}\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Admin protected endpoint: me",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.text() ? pm.response.json() : {};",
+                  "const status = (c) => pm.test(`status ${c}`, () => pm.response.to.have.status(c));",
+                  "const code = (c) => pm.test(`error code ${c}`, () => pm.expect(body.error && body.error.code).to.eql(c));",
+                  "const noHash = () => pm.test('no password hash in response', () => pm.expect(pm.response.text()).to.not.match(/passwordHash|\\$argon2/));",
+                  "const setCookie = () => { const h = pm.response.headers.all().filter(x => x.key.toLowerCase() === 'set-cookie').map(x => x.value); return h.join('\\n'); };",
+                  "status(200);",
+                  "noHash();",
+                  "pm.test('admin user', () => pm.expect(body.data.user.email).to.eql(pm.environment.get('adminEmail') || pm.collectionVariables.get('adminEmail')));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/admin/auth/me",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "admin",
+                "auth",
+                "me"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Admin change without CSRF → 403",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.text() ? pm.response.json() : {};",
+                  "const status = (c) => pm.test(`status ${c}`, () => pm.response.to.have.status(c));",
+                  "const code = (c) => pm.test(`error code ${c}`, () => pm.expect(body.error && body.error.code).to.eql(c));",
+                  "const noHash = () => pm.test('no password hash in response', () => pm.expect(pm.response.text()).to.not.match(/passwordHash|\\$argon2/));",
+                  "const setCookie = () => { const h = pm.response.headers.all().filter(x => x.key.toLowerCase() === 'set-cookie').map(x => x.value); return h.join('\\n'); };",
+                  "status(403);",
+                  "code('CSRF_TOKEN_INVALID');"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/admin/auth/refresh",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "admin",
+                "auth",
+                "refresh"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Admin refresh",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.text() ? pm.response.json() : {};",
+                  "const status = (c) => pm.test(`status ${c}`, () => pm.response.to.have.status(c));",
+                  "const code = (c) => pm.test(`error code ${c}`, () => pm.expect(body.error && body.error.code).to.eql(c));",
+                  "const noHash = () => pm.test('no password hash in response', () => pm.expect(pm.response.text()).to.not.match(/passwordHash|\\$argon2/));",
+                  "const setCookie = () => { const h = pm.response.headers.all().filter(x => x.key.toLowerCase() === 'set-cookie').map(x => x.value); return h.join('\\n'); };",
+                  "status(200);",
+                  "pm.collectionVariables.set('adminCsrf', body.data.csrfToken);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-CSRF-Token",
+                "value": "{{adminCsrf}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/admin/auth/refresh",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "admin",
+                "auth",
+                "refresh"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Unknown protected admin path with admin session → 404 (after auth)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.text() ? pm.response.json() : {};",
+                  "const status = (c) => pm.test(`status ${c}`, () => pm.response.to.have.status(c));",
+                  "const code = (c) => pm.test(`error code ${c}`, () => pm.expect(body.error && body.error.code).to.eql(c));",
+                  "const noHash = () => pm.test('no password hash in response', () => pm.expect(pm.response.text()).to.not.match(/passwordHash|\\$argon2/));",
+                  "const setCookie = () => { const h = pm.response.headers.all().filter(x => x.key.toLowerCase() === 'set-cookie').map(x => x.value); return h.join('\\n'); };",
+                  "status(404);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/admin/does-not-exist",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "admin",
+                "does-not-exist"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Storefront me still the customer (separate sessions)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.text() ? pm.response.json() : {};",
+                  "const status = (c) => pm.test(`status ${c}`, () => pm.response.to.have.status(c));",
+                  "const code = (c) => pm.test(`error code ${c}`, () => pm.expect(body.error && body.error.code).to.eql(c));",
+                  "const noHash = () => pm.test('no password hash in response', () => pm.expect(pm.response.text()).to.not.match(/passwordHash|\\$argon2/));",
+                  "const setCookie = () => { const h = pm.response.headers.all().filter(x => x.key.toLowerCase() === 'set-cookie').map(x => x.value); return h.join('\\n'); };",
+                  "status(200);",
+                  "pm.test('customer, not admin', () => pm.expect(body.data.user.roles).to.eql(['customer']));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/me",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "me"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Admin logout",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.text() ? pm.response.json() : {};",
+                  "const status = (c) => pm.test(`status ${c}`, () => pm.response.to.have.status(c));",
+                  "const code = (c) => pm.test(`error code ${c}`, () => pm.expect(body.error && body.error.code).to.eql(c));",
+                  "const noHash = () => pm.test('no password hash in response', () => pm.expect(pm.response.text()).to.not.match(/passwordHash|\\$argon2/));",
+                  "const setCookie = () => { const h = pm.response.headers.all().filter(x => x.key.toLowerCase() === 'set-cookie').map(x => x.value); return h.join('\\n'); };",
+                  "status(204);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-CSRF-Token",
+                "value": "{{adminCsrf}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/admin/auth/logout",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "admin",
+                "auth",
+                "logout"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Admin me after logout → 401",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.text() ? pm.response.json() : {};",
+                  "const status = (c) => pm.test(`status ${c}`, () => pm.response.to.have.status(c));",
+                  "const code = (c) => pm.test(`error code ${c}`, () => pm.expect(body.error && body.error.code).to.eql(c));",
+                  "const noHash = () => pm.test('no password hash in response', () => pm.expect(pm.response.text()).to.not.match(/passwordHash|\\$argon2/));",
+                  "const setCookie = () => { const h = pm.response.headers.all().filter(x => x.key.toLowerCase() === 'set-cookie').map(x => x.value); return h.join('\\n'); };",
+                  "status(401);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/admin/auth/me",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "admin",
+                "auth",
+                "me"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Staff login",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.text() ? pm.response.json() : {};",
+                  "const status = (c) => pm.test(`status ${c}`, () => pm.response.to.have.status(c));",
+                  "const code = (c) => pm.test(`error code ${c}`, () => pm.expect(body.error && body.error.code).to.eql(c));",
+                  "const noHash = () => pm.test('no password hash in response', () => pm.expect(pm.response.text()).to.not.match(/passwordHash|\\$argon2/));",
+                  "const setCookie = () => { const h = pm.response.headers.all().filter(x => x.key.toLowerCase() === 'set-cookie').map(x => x.value); return h.join('\\n'); };",
+                  "status(200);",
+                  "pm.test('staff role', () => pm.expect(body.data.user.roles).to.eql(['staff']));",
+                  "pm.test('staff permissions exclude users:manage and settings:write', () => { pm.expect(body.data.permissions).to.include('orders:write'); pm.expect(body.data.permissions).to.not.include('users:manage'); pm.expect(body.data.permissions).to.not.include('settings:write'); });",
+                  "pm.collectionVariables.set('adminCsrf', body.data.csrfToken);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/admin/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "admin",
+                "auth",
+                "login"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{staffEmail}}\",\n  \"password\": \"{{staffPassword}}\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Staff protected endpoint: me",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.text() ? pm.response.json() : {};",
+                  "const status = (c) => pm.test(`status ${c}`, () => pm.response.to.have.status(c));",
+                  "const code = (c) => pm.test(`error code ${c}`, () => pm.expect(body.error && body.error.code).to.eql(c));",
+                  "const noHash = () => pm.test('no password hash in response', () => pm.expect(pm.response.text()).to.not.match(/passwordHash|\\$argon2/));",
+                  "const setCookie = () => { const h = pm.response.headers.all().filter(x => x.key.toLowerCase() === 'set-cookie').map(x => x.value); return h.join('\\n'); };",
+                  "status(200);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/admin/auth/me",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "admin",
+                "auth",
+                "me"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Staff logout",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.text() ? pm.response.json() : {};",
+                  "const status = (c) => pm.test(`status ${c}`, () => pm.response.to.have.status(c));",
+                  "const code = (c) => pm.test(`error code ${c}`, () => pm.expect(body.error && body.error.code).to.eql(c));",
+                  "const noHash = () => pm.test('no password hash in response', () => pm.expect(pm.response.text()).to.not.match(/passwordHash|\\$argon2/));",
+                  "const setCookie = () => { const h = pm.response.headers.all().filter(x => x.key.toLowerCase() === 'set-cookie').map(x => x.value); return h.join('\\n'); };",
+                  "status(204);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-CSRF-Token",
+                "value": "{{adminCsrf}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/admin/auth/logout",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "admin",
+                "auth",
+                "logout"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "4 · Security",
+      "item": [
+        {
+          "name": "Login from a foreign origin → 403",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.text() ? pm.response.json() : {};",
+                  "const status = (c) => pm.test(`status ${c}`, () => pm.response.to.have.status(c));",
+                  "const code = (c) => pm.test(`error code ${c}`, () => pm.expect(body.error && body.error.code).to.eql(c));",
+                  "const noHash = () => pm.test('no password hash in response', () => pm.expect(pm.response.text()).to.not.match(/passwordHash|\\$argon2/));",
+                  "const setCookie = () => { const h = pm.response.headers.all().filter(x => x.key.toLowerCase() === 'set-cookie').map(x => x.value); return h.join('\\n'); };",
+                  "status(403);",
+                  "code('ORIGIN_NOT_ALLOWED');"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "https://evil.example"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "login"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{customerEmail}}\",\n  \"password\": \"{{customerPassword}}\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Login from the storefront origin → 200",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.text() ? pm.response.json() : {};",
+                  "const status = (c) => pm.test(`status ${c}`, () => pm.response.to.have.status(c));",
+                  "const code = (c) => pm.test(`error code ${c}`, () => pm.expect(body.error && body.error.code).to.eql(c));",
+                  "const noHash = () => pm.test('no password hash in response', () => pm.expect(pm.response.text()).to.not.match(/passwordHash|\\$argon2/));",
+                  "const setCookie = () => { const h = pm.response.headers.all().filter(x => x.key.toLowerCase() === 'set-cookie').map(x => x.value); return h.join('\\n'); };",
+                  "status(200);",
+                  "pm.test('CORS allows the storefront with credentials', () => { pm.expect(pm.response.headers.get('Access-Control-Allow-Origin')).to.eql('http://localhost:5173'); pm.expect(pm.response.headers.get('Access-Control-Allow-Credentials')).to.eql('true'); });",
+                  "pm.collectionVariables.set('csrfToken', body.data.csrfToken);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "http://localhost:5173"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "login"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{customerEmail}}\",\n  \"password\": \"{{customerPassword}}\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Login rate limit (repeats until 429)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.text() ? pm.response.json() : {};",
+                  "const status = (c) => pm.test(`status ${c}`, () => pm.response.to.have.status(c));",
+                  "const code = (c) => pm.test(`error code ${c}`, () => pm.expect(body.error && body.error.code).to.eql(c));",
+                  "const noHash = () => pm.test('no password hash in response', () => pm.expect(pm.response.text()).to.not.match(/passwordHash|\\$argon2/));",
+                  "const setCookie = () => { const h = pm.response.headers.all().filter(x => x.key.toLowerCase() === 'set-cookie').map(x => x.value); return h.join('\\n'); };",
+                  "const n = Number(pm.collectionVariables.get('rlCount') || 0) + 1;",
+                  "pm.collectionVariables.set('rlCount', n);",
+                  "if (pm.response.code === 401 && n < 10) { postman.setNextRequest(pm.info.requestName); }",
+                  "else {",
+                  "  pm.test(`429 after ${n - 1} failed attempts`, () => pm.response.to.have.status(429));",
+                  "  code('TOO_MANY_REQUESTS');",
+                  "  pm.test('limit is 5 failures per email and IP', () => pm.expect(n - 1).to.eql(5));",
+                  "  pm.test('RateLimit headers', () => pm.expect(pm.response.headers.get('RateLimit-Policy')).to.be.a('string'));",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "login"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"ratelimit.probe@example.test\",\n  \"password\": \"Wrong-password-1\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Other accounts unaffected by that limit",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.text() ? pm.response.json() : {};",
+                  "const status = (c) => pm.test(`status ${c}`, () => pm.response.to.have.status(c));",
+                  "const code = (c) => pm.test(`error code ${c}`, () => pm.expect(body.error && body.error.code).to.eql(c));",
+                  "const noHash = () => pm.test('no password hash in response', () => pm.expect(pm.response.text()).to.not.match(/passwordHash|\\$argon2/));",
+                  "const setCookie = () => { const h = pm.response.headers.all().filter(x => x.key.toLowerCase() === 'set-cookie').map(x => x.value); return h.join('\\n'); };",
+                  "status(200);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/me",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "me"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Final logout",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = pm.response.text() ? pm.response.json() : {};",
+                  "const status = (c) => pm.test(`status ${c}`, () => pm.response.to.have.status(c));",
+                  "const code = (c) => pm.test(`error code ${c}`, () => pm.expect(body.error && body.error.code).to.eql(c));",
+                  "const noHash = () => pm.test('no password hash in response', () => pm.expect(pm.response.text()).to.not.match(/passwordHash|\\$argon2/));",
+                  "const setCookie = () => { const h = pm.response.headers.all().filter(x => x.key.toLowerCase() === 'set-cookie').map(x => x.value); return h.join('\\n'); };",
+                  "status(204);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-CSRF-Token",
+                "value": "{{csrfToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/logout",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "logout"
+              ]
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "variable": [
+    {
+      "key": "customerEmail",
+      "value": ""
+    },
+    {
+      "key": "customerPassword",
+      "value": ""
+    },
+    {
+      "key": "csrfToken",
+      "value": ""
+    },
+    {
+      "key": "customerToken",
+      "value": ""
+    },
+    {
+      "key": "oldCustomerToken",
+      "value": ""
+    },
+    {
+      "key": "adminCsrf",
+      "value": ""
+    },
+    {
+      "key": "rlCount",
+      "value": ""
+    }
+  ]
+}
