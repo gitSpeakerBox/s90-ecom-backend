@@ -6,9 +6,10 @@ import { createAuthRateLimiters } from '../middleware/rateLimit.js'
 import { createAccountRouter } from './account.routes.js'
 import { createAdminRouter } from './admin/index.js'
 import { createAuthRouter } from './auth.routes.js'
-import { createCategoriesRouter, createCheckoutRouter } from './catalog.routes.js'
+import { createBannersRouter, createCategoriesRouter, createCheckoutRouter } from './catalog.routes.js'
 import { createHealthRouter } from './health.routes.js'
 import { createProductsRouter } from './products.routes.js'
+import { createSettingsRouter } from './settings.routes.js'
 import { createCloudinaryStorage, unconfiguredStorage } from '../services/imageStorage.js'
 
 /**
@@ -31,6 +32,8 @@ export function createApiRouter(config: AppConfig): Router {
   router.use('/auth', createAuthRouter(deps))
   router.use('/products', createProductsRouter())
   router.use('/categories', createCategoriesRouter())
+  router.use('/banners', createBannersRouter())
+  router.use('/settings', createSettingsRouter())
   router.use('/checkout', createCheckoutRouter())
   router.use('/account', createAccountRouter(deps.auth))
   router.use('/admin', createAdminRouter(deps))

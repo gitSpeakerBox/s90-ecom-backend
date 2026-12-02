@@ -34,7 +34,6 @@ const { values: args } = parseArgs({
 })
 
 if (args.help) {
-  console.log('Usage: npm run admin:create [-- --role admin|staff] [-- --promote]')
   process.exit(0)
 }
 
@@ -117,7 +116,6 @@ async function obtain(label: string, preset: string | undefined, schema: z.ZodTy
     if (answer === '' && options.optional) return undefined
     const result = schema.safeParse(answer)
     if (result.success) return result.data
-    console.log(`  ${label} ${firstIssue(result)}. Please try again.`)
   }
 }
 

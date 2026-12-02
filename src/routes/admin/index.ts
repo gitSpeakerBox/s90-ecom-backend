@@ -1,6 +1,8 @@
 import { Router } from 'express'
 import { createAdminAuthRouter, type AuthDeps } from '../auth.routes.js'
+import { createAdminBannersRouter } from './banners.routes.js'
 import { createAdminCategoriesRouter } from './categories.routes.js'
+import { createAdminSettingsRouter } from '../settings.routes.js'
 import { createAdminProductsRouter, type ProductAdminDeps } from './products.routes.js'
 
 /**
@@ -20,6 +22,8 @@ export function createAdminRouter(deps: AuthDeps & ProductAdminDeps): Router {
   router.use(deps.auth.requireSession('admin'), deps.auth.requireCsrf)
   router.use('/products', createAdminProductsRouter(deps))
   router.use('/categories', createAdminCategoriesRouter(deps))
+  router.use('/banners', createAdminBannersRouter(deps))
+  router.use('/settings', createAdminSettingsRouter(deps.auth))
 
   return router
 }

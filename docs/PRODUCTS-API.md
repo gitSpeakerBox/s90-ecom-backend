@@ -281,9 +281,55 @@ Validation example (`400`):
 - **Type change:** changing a category's type while products are assigned to it returns `409 CATEGORY_IN_USE`.
 - **Inactive categories:** an inactive category disappears from the storefront. Its products keep the category.
 
+## Banners (Hero Banners / Sub Banners)
+
+| Method & path | Access | Notes |
+|---|---|---|
+| `GET /api/banners?placement=&kind=hero\|sub` | public | Active banners only, in display order (`displayOrder`, then oldest first). Banners linked to an inactive category are left out. |
+| `GET /api/admin/banners` | `dashboard:read` | Every banner, active and blocked. |
+| `POST /api/admin/banners` | `catalog:write` | Multipart: `{ kind, placement, categoryId, content?: { text: { en?, ar? } }, displayOrder?, isActive? }` as JSON in `data`, plus the `image` file (required, uploaded to Cloudinary). |
+| `PATCH /api/admin/banners/:id` | `catalog:write` | Partial update, as JSON or multipart with a new `image`. The old image is deleted after the save. Changing `placement` moves the banner. |
+| `DELETE /api/admin/banners/:id` | `catalog:write` | Deletes the banner, then its Cloudinary image. |
+
+`placement` sets where a banner appears. The Admin form's Banner Type (plus Home Placement for Home banners) maps to:
+
+| Admin selection | Hero `placement` → storefront | Sub `placement` → storefront |
+|---|---|---|
+| Home, Jerseys section | `home-jerseys`: Home page, first slider | `home-jerseys-strip`: Home page jerseys row |
+| Home, Shoes section | `home-shoes`: Home page, second slider | `home-shoes-strip`: Home page shoes row |
+| Jerseys | `jerseys-page`: `/jerseys` hero | `jerseys-page-cards`: `/jerseys` cards |
+| Shoes | `shoes-page`: `/shoes` hero | `shoes-page-cards`: `/shoes` cards |
+
+A hero banner only accepts hero placements, and a sub banner only accepts sub placements (`400` otherwise).
+
+## Settings: shipping charges
+
+These are stored in the existing `settings` collection under key `shipping`, managed in Admin › Settings › Shipping & Delivery.
+
+| Method & path | Access | Notes |
+|---|---|---|
+| `GET /api/settings/:key` | public | `{ key, value, updatedAt }`. `value` is `null` until an admin saves the setting. |
+| `GET /api/admin/settings/shipping` | `dashboard:read` | Every delivery country with its currency and charge. The initial charges are shown while nothing is saved (`saved: false`). |
+| `GET /api/admin/settings/:key` | `dashboard:read` | The stored setting. |
+| `PUT /api/admin/settings/:key` | `settings:write` (admin role only) | Body `{ "value": … }`, validated against the key's schema. |
+
+**Shipping value:**
+
+```json
+{ "rates": [ { "countryCode": "QA", "currency": "QAR", "fee": 40 }, { "countryCode": "IN", "currency": "INR", "fee": 30 } ],
+  "freeShippingThreshold": null }
+```
+
+- **Countries:** QA/QAR, IN/INR, SA/SAR, OM/OMR, AE/AED. A charge must be in its own country's currency and must be a non-negative number with up to 2 decimals.
+- **Free shipping:** `freeShippingThreshold` is in QAR. While it is `null` (the default), there is no free shipping.
+
 ## Cart pricing: `POST /api/checkout/quote`
 
-Body: `{ "items": [{ "productId", "size", "quantity", "version"?: "stadium"|"authentic", "addOn"?: "shorts"|"track", "nameNumber"?: { "name"?, "number"? } }] }`.
+Body: `{ "items": [{ "productId", "size", "quantity", "version"?: "stadium"|"authentic", "addOn"?: "shorts"|"track", "nameNumber"?: { "name"?, "number"? } }], "countryCode"?: "QA" }`.
+
+With `countryCode` (the delivery country), the answer also includes `shipping`, calculated from the saved settings:
+- `{ ok: true, shipping: { countryCode, currency, fee, standardFee, freeShipping } }`, with the fee in that country's currency, or
+- `{ ok: false, code: "SHIPPING_UNAVAILABLE" }`.
 
 **There is no price field.** Unknown fields, such as a `price`, are rejected with `400`. Every price is read from the stored product.
 

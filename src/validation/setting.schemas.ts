@@ -8,11 +8,46 @@ import { countryCodeSchema, moneySchema } from './common.schemas.js'
  * No values are seeded: the store configuration is entered by an admin.
  */
 
+/**
+ * Delivery countries and the currency their shipping charge is set in (Admin ›
+ * Settings › Shipping & Delivery). A charge is always stored in its country's
+ * own currency, so QAR, INR, SAR, OMR and AED amounts are never mixed.
+ */
+export const SHIPPING_COUNTRIES = {
+  QA: { currency: 'QAR', name: { en: 'Qatar', ar: 'قطر' } },
+  IN: { currency: 'INR', name: { en: 'India', ar: 'الهند' } },
+  SA: { currency: 'SAR', name: { en: 'Saudi Arabia', ar: 'المملكة العربية السعودية' } },
+  OM: { currency: 'OMR', name: { en: 'Oman', ar: 'عُمان' } },
+  AE: { currency: 'AED', name: { en: 'UAE', ar: 'الإمارات' } },
+} as const satisfies Record<string, { currency: (typeof CURRENCY_CODES)[number]; name: { en: string; ar: string } }>
+export type ShippingCountryCode = keyof typeof SHIPPING_COUNTRIES
+export const SHIPPING_COUNTRY_CODES = Object.keys(SHIPPING_COUNTRIES) as ShippingCountryCode[]
+
+export const shippingRateSchema = z
+  .object({
+    countryCode: z.enum(SHIPPING_COUNTRY_CODES as [ShippingCountryCode, ...ShippingCountryCode[]]),
+    currency: z.enum(CURRENCY_CODES),
+    /** Shipping charge in `currency` (non-negative, up to 2 decimals). */
+    fee: moneySchema(),
+  })
+  .superRefine((rate, ctx) => {
+    const expected = SHIPPING_COUNTRIES[rate.countryCode]?.currency
+    if (expected && rate.currency !== expected) {
+      ctx.addIssue({ code: 'custom', path: ['currency'], message: `must be ${expected} for ${rate.countryCode}` })
+    }
+  })
+
 export const shippingSettingSchema = z.object({
-  /** Free shipping from this subtotal (QAR, before discount). */
-  freeShippingThreshold: moneySchema(),
-  /** Flat shipping fee below the threshold (QAR). */
-  standardFee: moneySchema(),
+  /** One charge per delivery country, in that country's currency. */
+  rates: z
+    .array(shippingRateSchema)
+    .max(SHIPPING_COUNTRY_CODES.length)
+    .refine((list) => new Set(list.map((r) => r.countryCode)).size === list.length, 'each country can be listed once'),
+  /**
+   * Optional free shipping from this subtotal (QAR, before discount).
+   * Not set (null) = no free shipping. Configured separately from the charges.
+   */
+  freeShippingThreshold: moneySchema().nullable().default(null),
 })
 
 export const currencySettingSchema = z.object({

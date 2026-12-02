@@ -58,10 +58,13 @@ const bannerContentSchema = z.object({
   buttonLabel: partialLocalizedTextSchema(40).optional(),
 })
 
+/**
+ * The image is not part of the body: it is uploaded as a file (multipart field
+ * `image`, JSON fields in `data`) and stored in Cloudinary, like product images.
+ */
 const bannerFields = z.object({
   kind: z.enum(BANNER_KINDS),
   placement: z.enum(BANNER_PLACEMENTS),
-  image: imageSchema,
   content: bannerContentSchema.default({}),
   categoryId: objectIdSchema.nullable().optional(),
   link: z
@@ -83,7 +86,9 @@ export const createBannerSchema = bannerFields.superRefine((input, ctx) => {
   }
   if (!b.categoryId && !b.link) ctx.addIssue({ code: 'custom', path: ['link'], message: 'a banner needs a category or a link' })
 }, ALWAYS_REFINE)
-export const updateBannerSchema = partialUpdate(bannerFields).refine(...NOT_EMPTY)
+/** Partial update; a multipart update may carry only a new image file. */
+export const updateBannerFieldsSchema = partialUpdate(bannerFields)
+export const updateBannerSchema = updateBannerFieldsSchema.refine(...NOT_EMPTY)
 
 export const bannerListQuerySchema = z.object({
   placement: z.enum(BANNER_PLACEMENTS).optional(),

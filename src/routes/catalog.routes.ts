@@ -1,7 +1,9 @@
 import { Router } from 'express'
+import { listStorefrontBanners } from '../services/banner.service.js'
 import { listStorefrontCategories } from '../services/category.service.js'
 import { quoteCart } from '../services/pricing.service.js'
-import { categoryListQuerySchema } from '../validation/catalog.schemas.js'
+import { shippingFor } from '../services/setting.service.js'
+import { bannerListQuerySchema, categoryListQuerySchema } from '../validation/catalog.schemas.js'
 import { quoteSchema } from '../validation/order.schemas.js'
 
 /** GET /api/categories — active categories for menus and collection pages (`?type=jersey|shoe`, `?menu=true`). */
@@ -16,12 +18,26 @@ export function createCategoriesRouter(): Router {
 /**
  * POST /api/checkout/quote — prices cart lines from MongoDB. The body holds only
  * the customer's choices (no prices); every price in the answer comes from the stored product.
+ * With `countryCode` (delivery country) the answer also holds the shipping charge from
+ * the saved shipping settings, in that country's currency (`shipping`), or
+ * `{ ok: false, code: 'SHIPPING_UNAVAILABLE' }` when the country has no charge configured.
  */
 export function createCheckoutRouter(): Router {
   const router = Router()
   router.post('/quote', async (req, res) => {
-    const { items } = quoteSchema.pick({ items: true }).strict().parse(req.body)
-    res.set('Cache-Control', 'no-store').json({ data: await quoteCart({ items }) })
+    const { items, countryCode } = quoteSchema.pick({ items: true, countryCode: true }).strict().parse(req.body)
+    const quote = await quoteCart({ items })
+    const shipping = countryCode ? await shippingFor(countryCode, quote.subtotal) : null
+    res.set('Cache-Control', 'no-store').json({ data: { ...quote, shipping } })
+  })
+  return router
+}
+
+/** GET /api/banners — active hero / sub banners (`?placement=`, `?kind=hero|sub`), in display order. */
+export function createBannersRouter(): Router {
+  const router = Router()
+  router.get('/', async (req, res) => {
+    res.json({ data: await listStorefrontBanners(bannerListQuerySchema.parse(req.query)) })
   })
   return router
 }
