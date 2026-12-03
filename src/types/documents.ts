@@ -64,7 +64,7 @@ export interface ToggleOption {
 
 /**
  * Jersey options (all paid options disabled for shoes).
- * - `stadium`: the default version at the product price (enabled unless switched off).
+ * - `stadium`: the Stadium version at the product price (off for new products until enabled).
  * - `authenticVersion`: the Authentic version; `price` is added to the product price.
  * - `shorts` / `track`: optional add-ons; `price` is added when the customer selects one.
  * Products saved before `stadium` / `track` existed are read as stadium on, track off.

@@ -44,7 +44,9 @@ const toggleOptionSchema = new Schema<ToggleOption>({ enabled: { type: Boolean, 
 const customizationSchema = new Schema<ProductCustomizationDoc>(
   {
     nameNumber: { type: pricedOptionSchema, default: () => ({ enabled: false, price: 0 }) },
-    // Stadium is the default jersey version, sold at the product price.
+    // Stadium: sold at the product price. New products get an explicit value from the
+    // create request (off by default); this default only fills products saved before
+    // the setting existed, which keep offering Stadium as they always did.
     stadium: { type: toggleOptionSchema, default: () => ({ enabled: true }) },
     authenticVersion: { type: pricedOptionSchema, default: () => ({ enabled: false, price: 0 }) },
     shorts: { type: pricedOptionSchema, default: () => ({ enabled: false, price: 0 }) },
@@ -134,10 +136,6 @@ productSchema.pre('validate', function () {
     if (!option?.enabled) continue
     if (p.type === 'shoe') p.invalidate(`customization.${key}.enabled`, 'is only available for jerseys')
     else if (!(option.price > 0)) p.invalidate(`customization.${key}.price`, 'must be greater than 0 when the option is enabled')
-  }
-  // A jersey is sold in at least one version (Stadium and/or Authentic).
-  if (p.type === 'jersey' && p.customization?.stadium?.enabled === false && !p.customization.authenticVersion?.enabled) {
-    p.invalidate('customization.stadium.enabled', 'enable Stadium or Authentic: a jersey needs at least one version')
   }
   // A product on sale needs at least one image and one available size.
   if (p.status === 'active') {

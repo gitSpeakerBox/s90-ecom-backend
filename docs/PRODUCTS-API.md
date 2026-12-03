@@ -317,18 +317,18 @@ These are stored in the existing `settings` collection under key `shipping`, man
 
 ```json
 { "rates": [ { "countryCode": "QA", "currency": "QAR", "fee": 40 }, { "countryCode": "IN", "currency": "INR", "fee": 30 } ],
-  "freeShippingThreshold": null }
+  "freeShippingMinQuantity": 3 }
 ```
 
 - **Countries:** QA/QAR, IN/INR, SA/SAR, OM/OMR, AE/AED. A charge must be in its own country's currency and must be a non-negative number with up to 2 decimals.
-- **Free shipping:** `freeShippingThreshold` is in QAR. While it is `null` (the default), there is no free shipping.
+- **Free shipping (quantity rule):** with 1–2 units in the whole cart (all lines added up), the delivery country's charge applies. From `freeShippingMinQuantity` units (default 3) shipping is free. The former QAR subtotal threshold is no longer used.
 
 ## Cart pricing: `POST /api/checkout/quote`
 
 Body: `{ "items": [{ "productId", "size", "quantity", "version"?: "stadium"|"authentic", "addOn"?: "shorts"|"track", "nameNumber"?: { "name"?, "number"? } }], "countryCode"?: "QA" }`.
 
 With `countryCode` (the delivery country), the answer also includes `shipping`, calculated from the saved settings:
-- `{ ok: true, shipping: { countryCode, currency, fee, standardFee, freeShipping } }`, with the fee in that country's currency, or
+- `{ ok: true, shipping: { countryCode, currency, fee, standardFee, freeShipping, totalQuantity, freeShippingMinQuantity } }`, with the fee in that country's currency. `totalQuantity` counts the units of every line that can be bought. Or:
 - `{ ok: false, code: "SHIPPING_UNAVAILABLE" }`.
 
 **There is no price field.** Unknown fields, such as a `price`, are rejected with `400`. Every price is read from the stored product.

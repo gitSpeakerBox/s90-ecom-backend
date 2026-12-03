@@ -32,13 +32,14 @@ const pricedOptionInputSchema = z.object({ enabled: z.boolean(), price: moneySch
 
 const DEFAULT_CUSTOMIZATION = {
   nameNumber: { enabled: false, price: 0 },
-  stadium: { enabled: true },
+  // New jerseys: Stadium is off until the admin enables it.
+  stadium: { enabled: false },
   authenticVersion: { enabled: false, price: 0 },
   shorts: { enabled: false, price: 0 },
   track: { enabled: false, price: 0 },
 }
 
-/** Jersey options; Stadium (no surcharge) is on by default, every paid option off. */
+/** Jersey options; for a new product Stadium (no surcharge) and every paid option are off. */
 export const productCustomizationInputSchema = z.object({
   nameNumber: pricedOptionInputSchema.default(DEFAULT_CUSTOMIZATION.nameNumber),
   stadium: z.object({ enabled: z.boolean() }).default(DEFAULT_CUSTOMIZATION.stadium),
@@ -108,10 +109,6 @@ function productRules(input: unknown, ctx: z.RefinementCtx): void {
   const customization = p.customization
   if (customization && typeof customization === 'object') {
     const options = customization as Record<string, { enabled?: unknown; price?: unknown } | undefined>
-    // Both versions sent and both off (partial updates are checked against the stored product by the model).
-    if (type !== 'shoe' && options.stadium?.enabled === false && options.authenticVersion?.enabled === false) {
-      ctx.addIssue({ code: 'custom', path: ['customization', 'stadium', 'enabled'], message: 'enable Stadium or Authentic: a jersey needs at least one version' })
-    }
     for (const key of PAID_OPTION_KEYS) {
       const option = options[key]
       if (option?.enabled !== true) continue

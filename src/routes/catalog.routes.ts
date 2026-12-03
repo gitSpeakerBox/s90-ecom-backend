@@ -27,7 +27,9 @@ export function createCheckoutRouter(): Router {
   router.post('/quote', async (req, res) => {
     const { items, countryCode } = quoteSchema.pick({ items: true, countryCode: true }).strict().parse(req.body)
     const quote = await quoteCart({ items })
-    const shipping = countryCode ? await shippingFor(countryCode, quote.subtotal) : null
+    // Quantity rule: units of every line that can be bought, across the whole cart.
+    const totalQuantity = quote.items.reduce((sum, line) => sum + (line.ok ? line.quantity : 0), 0)
+    const shipping = countryCode ? await shippingFor(countryCode, totalQuantity) : null
     res.set('Cache-Control', 'no-store').json({ data: { ...quote, shipping } })
   })
   return router

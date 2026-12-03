@@ -57,8 +57,9 @@ export function priceCartLine(product: (ProductDoc & { _id: Types.ObjectId }) | 
     if (line.version || line.addOn || personalisation) return fail('OPTION_UNAVAILABLE', 'Shoes have no jersey options.')
   } else {
     const c = normalizeCustomization(product.customization)
-    // Stadium is the default version; a jersey sold only as Authentic defaults to Authentic.
-    version = line.version ?? (c.stadium.enabled ? 'stadium' : 'authentic')
+    // Default version: Stadium when offered, else Authentic when offered, else none
+    // (a jersey without version options is sold at its product price).
+    version = line.version ?? (c.stadium.enabled ? 'stadium' : c.authenticVersion.enabled ? 'authentic' : null)
     if (version === 'stadium' && !c.stadium.enabled) return fail('OPTION_UNAVAILABLE', 'The Stadium version is not offered for this jersey.')
     if (version === 'authentic') {
       if (!c.authenticVersion.enabled) return fail('OPTION_UNAVAILABLE', 'The Authentic version is not offered for this jersey.')

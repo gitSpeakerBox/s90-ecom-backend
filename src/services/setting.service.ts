@@ -1,6 +1,6 @@
 import { Setting } from '../models/setting.model.js'
 import type { SettingKey } from '../types/enums.js'
-import { SETTING_VALUE_SCHEMAS, SHIPPING_COUNTRIES, type SettingValues, type ShippingCountryCode } from '../validation/setting.schemas.js'
+import { FREE_SHIPPING_MIN_QUANTITY, SETTING_VALUE_SCHEMAS, SHIPPING_COUNTRIES, type SettingValues, type ShippingCountryCode } from '../validation/setting.schemas.js'
 
 /**
  * Store settings (one MongoDB document per key in the `settings` collection).
@@ -17,7 +17,7 @@ export interface StoredSetting<K extends SettingKey> {
 export async function getSetting<K extends SettingKey>(key: K): Promise<StoredSetting<K>> {
   const doc = await Setting.findOne({ key }).lean()
   if (!doc) return { key, value: null, updatedAt: null }
-  // Parse with the current schema (adds defaults such as freeShippingThreshold: null).
+  // Parse with the current schema (adds defaults such as freeShippingMinQuantity: 3).
   const parsed = SETTING_VALUE_SCHEMAS[key].safeParse(doc.value)
   return {
     key,
@@ -52,21 +52,38 @@ export interface ShippingQuote {
   /** The configured charge before free shipping. */
   standardFee: number
   freeShipping: boolean
+  /** Units in the cart (all lines) and the free-shipping rule they were checked against. */
+  totalQuantity: number
+  freeShippingMinQuantity: number
 }
 
 export type ShippingResult = { ok: true; shipping: ShippingQuote } | { ok: false; code: 'SHIPPING_UNAVAILABLE'; message: string }
 
 /**
- * Server-side shipping charge for a delivery country, from the saved setting.
- * Free shipping applies only when a threshold (QAR, subtotal before discount) is configured.
+ * Server-side shipping charge for the delivery country, from the saved setting
+ * (in that country's currency). Quantity rule: with fewer than
+ * `freeShippingMinQuantity` (3) units in the whole cart the country's charge
+ * applies; from 3 units shipping is free.
  */
-export async function shippingFor(countryCode: string, subtotalQar: number): Promise<ShippingResult> {
+export async function shippingFor(countryCode: string, totalQuantity: number): Promise<ShippingResult> {
   const { value } = await getSetting('shipping')
   const rate = value?.rates.find((r) => r.countryCode === countryCode.toUpperCase())
   if (!rate) return { ok: false, code: 'SHIPPING_UNAVAILABLE', message: 'Shipping to this country is not available.' }
-  const threshold = value?.freeShippingThreshold ?? null
-  const freeShipping = threshold !== null && subtotalQar >= threshold
-  return { ok: true, shipping: { countryCode: rate.countryCode, currency: rate.currency, fee: freeShipping ? 0 : rate.fee, standardFee: rate.fee, freeShipping } }
+  const minQuantity = value?.freeShippingMinQuantity ?? FREE_SHIPPING_MIN_QUANTITY
+  const units = Math.max(0, Math.floor(totalQuantity))
+  const freeShipping = units >= minQuantity
+  return {
+    ok: true,
+    shipping: {
+      countryCode: rate.countryCode,
+      currency: rate.currency,
+      fee: freeShipping ? 0 : rate.fee,
+      standardFee: rate.fee,
+      freeShipping,
+      totalQuantity: units,
+      freeShippingMinQuantity: minQuantity,
+    },
+  }
 }
 
 /** Admin form rows: every delivery country with its saved charge (or the initial charge while unsaved). */
@@ -82,5 +99,5 @@ export async function adminShippingSettings() {
       saved: Boolean(saved),
     }
   })
-  return { saved: stored.value !== null, updatedAt: stored.updatedAt, freeShippingThreshold: stored.value?.freeShippingThreshold ?? null, rates: rows }
+  return { saved: stored.value !== null, updatedAt: stored.updatedAt, freeShippingMinQuantity: stored.value?.freeShippingMinQuantity ?? FREE_SHIPPING_MIN_QUANTITY, rates: rows }
 }

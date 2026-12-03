@@ -23,6 +23,9 @@ export const SHIPPING_COUNTRIES = {
 export type ShippingCountryCode = keyof typeof SHIPPING_COUNTRIES
 export const SHIPPING_COUNTRY_CODES = Object.keys(SHIPPING_COUNTRIES) as ShippingCountryCode[]
 
+/** Store rule: shipping is free from 3 units in the cart. */
+export const FREE_SHIPPING_MIN_QUANTITY = 3
+
 export const shippingRateSchema = z
   .object({
     countryCode: z.enum(SHIPPING_COUNTRY_CODES as [ShippingCountryCode, ...ShippingCountryCode[]]),
@@ -44,10 +47,11 @@ export const shippingSettingSchema = z.object({
     .max(SHIPPING_COUNTRY_CODES.length)
     .refine((list) => new Set(list.map((r) => r.countryCode)).size === list.length, 'each country can be listed once'),
   /**
-   * Optional free shipping from this subtotal (QAR, before discount).
-   * Not set (null) = no free shipping. Configured separately from the charges.
+   * Free shipping from this many units in the cart (all lines' quantities
+   * added up). 1–2 units pay the country's charge; 3 or more ship free.
+   * Replaces the former QAR subtotal threshold, which is no longer used.
    */
-  freeShippingThreshold: moneySchema().nullable().default(null),
+  freeShippingMinQuantity: z.number().int().min(1).max(99).default(FREE_SHIPPING_MIN_QUANTITY),
 })
 
 export const currencySettingSchema = z.object({
