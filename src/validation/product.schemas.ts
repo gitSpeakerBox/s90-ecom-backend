@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { LIMITS, PRODUCT_STATUSES, PRODUCT_TYPES, SIZES_BY_TYPE } from '../types/enums.js'
+import { JERSEY_SIZE_TYPES, LIMITS, PRODUCT_STATUSES, PRODUCT_TYPES, sizeProblem } from '../types/enums.js'
 import {
   ALWAYS_REFINE,
   NOT_EMPTY,
@@ -64,6 +64,8 @@ export const productAttributesInputSchema = z.object({
 
 const productFields = z.object({
   type: z.enum(PRODUCT_TYPES),
+  /** Jerseys: men's, women's or kids' sizes (required for a new jersey; not used by shoes). */
+  sizeType: z.enum(JERSEY_SIZE_TYPES).optional(),
   status: z.enum(PRODUCT_STATUSES).default('draft'),
   slug: slugSchema,
   sku: skuSchema,
@@ -93,12 +95,15 @@ function productRules(input: unknown, ctx: z.RefinementCtx): void {
   const p = input as Record<string, unknown>
   const type = p.type === 'jersey' || p.type === 'shoe' ? p.type : undefined
   const variants = Array.isArray(p.variants) ? (p.variants as { size?: unknown; isAvailable?: unknown }[]) : undefined
-  if (type && variants) {
-    const allowed = SIZES_BY_TYPE[type]
+  const sizeType = typeof p.sizeType === 'string' ? (p.sizeType as (typeof JERSEY_SIZE_TYPES)[number]) : undefined
+  if (type === 'shoe' && sizeType) ctx.addIssue({ code: 'custom', path: ['sizeType'], message: 'is only used for jerseys' })
+  // Jersey sizes are checked here when the size type is sent (otherwise by the model, against the stored one).
+  if (type && variants && (type === 'shoe' || sizeType)) {
     const seen = new Set<string>()
     variants.forEach((v, i) => {
       if (typeof v?.size !== 'string') return
-      if (!allowed.includes(v.size)) ctx.addIssue({ code: 'custom', path: ['variants', i, 'size'], message: `"${v.size}" is not a ${type} size` })
+      const problem = sizeProblem(type, sizeType, v.size)
+      if (problem) ctx.addIssue({ code: 'custom', path: ['variants', i, 'size'], message: problem })
       if (seen.has(v.size)) ctx.addIssue({ code: 'custom', path: ['variants', i, 'size'], message: `size "${v.size}" is listed twice` })
       seen.add(v.size)
     })
@@ -139,7 +144,11 @@ function productRules(input: unknown, ctx: z.RefinementCtx): void {
  */
 const productBodyFields = productFields.omit({ images: true })
 
-export const createProductSchema = productBodyFields.superRefine(productRules, ALWAYS_REFINE)
+export const createProductSchema = productBodyFields.superRefine((input, ctx) => {
+  productRules(input, ctx)
+  const p = input as Record<string, unknown>
+  if (p.type === 'jersey' && !p.sizeType) ctx.addIssue({ code: 'custom', path: ['sizeType'], message: "choose men's, women's or kids' sizes" })
+}, ALWAYS_REFINE)
 
 /**
  * Partial update: fields not sent keep their stored values (no defaults).
@@ -150,6 +159,7 @@ export const updateProductSchema = partialUpdate(productBodyFields)
   .extend({
     customization: partialUpdate(productCustomizationInputSchema).optional(),
     // null clears these optional fields.
+    sizeType: z.enum(JERSEY_SIZE_TYPES).nullable().optional(),
     description: partialLocalizedTextSchema().nullable().optional(),
     brand: z.string().trim().max(120).nullable().optional(),
     team: z.string().trim().max(120).nullable().optional(),

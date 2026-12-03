@@ -6,10 +6,7 @@ import { ALWAYS_REFINE, NOT_EMPTY, booleanQuerySchema, imageSchema, localizedTex
 
 /* ───────────── Category ───────────── */
 
-/**
- * The image is not part of the body: it is uploaded as a file (multipart field
- * `image`, JSON fields in `data`) and stored in Cloudinary, like product images.
- */
+/** Category fields (categories have no image). */
 const categoryFields = z.object({
   /** Optional: created from the English name when not sent. */
   slug: slugSchema.optional(),
@@ -22,10 +19,8 @@ const categoryFields = z.object({
 })
 
 export const createCategorySchema = categoryFields
-/** `removeImage: true` deletes the current image (ignored when a new image file is sent). */
-export const updateCategoryFieldsSchema = partialUpdate(categoryFields).extend({ removeImage: z.boolean().optional() })
-/** JSON update: at least one field (a multipart update may carry only the new image). */
-export const updateCategorySchema = updateCategoryFieldsSchema.refine(...NOT_EMPTY)
+/** Partial update: at least one field. */
+export const updateCategorySchema = partialUpdate(categoryFields).refine(...NOT_EMPTY)
 
 export const categoryListQuerySchema = z.object({
   type: z.enum(PRODUCT_TYPES).optional(),

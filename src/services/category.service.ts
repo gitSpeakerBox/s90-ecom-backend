@@ -1,4 +1,5 @@
 import { Types } from 'mongoose'
+import { Banner } from '../models/banner.model.js'
 import { Category, type CategoryDocument } from '../models/category.model.js'
 import { Product } from '../models/product.model.js'
 import type { ImageAsset } from '../types/common.js'
@@ -8,15 +9,13 @@ import type { CategoryResponse } from '../types/dto/responses.js'
 import { LIMITS } from '../types/enums.js'
 import { AppError } from '../utils/AppError.js'
 import { duplicateKeyFields, isDuplicateKeyError } from '../utils/mongoErrors.js'
-import { assertValidImages, destroyQuietly, uploadAll, type ImageStorage, type UploadFile } from './imageStorage.js'
+import { destroyQuietly, type ImageStorage } from './imageStorage.js'
 
 /**
  * Categories (Admin › Categories, storefront menus and collection pages).
  * One collection for jerseys and shoes; products reference categories by ID.
- * Category images are uploaded to Cloudinary like product images.
+ * Categories have no image (names, type, status and menu order only).
  */
-
-const IMAGE_FOLDER = 'categories'
 
 export type AdminCategoryResponse = CategoryResponse & { productCount: number }
 
@@ -102,39 +101,20 @@ async function save(doc: CategoryDocument): Promise<CategoryDocument> {
 
 const publicIdOf = (image: ImageAsset | undefined) => (image?.publicId ? [image.publicId] : [])
 
-/** Creates a category. Data is validated before the optional image is uploaded; a failed save deletes the upload. */
-export async function createCategory(input: CreateCategoryRequest, file: UploadFile | undefined, storage: ImageStorage): Promise<AdminCategoryResponse> {
-  if (file) assertValidImages([file])
+/** Creates a category (no image). */
+export async function createCategory(input: CreateCategoryRequest): Promise<AdminCategoryResponse> {
   const slug = input.slug ?? (await uniqueSlug(input.name.en))
   const category = new Category({ ...input, slug, parentId: input.parentId ?? null })
-  await category.validate()
-
-  const uploaded = file ? await uploadAll(storage, [file], IMAGE_FOLDER) : []
-  if (uploaded[0]) category.image = uploaded[0]
-  try {
-    return await respond(await save(category))
-  } catch (err) {
-    await destroyQuietly(storage, uploaded.flatMap(publicIdOf))
-    throw err
-  }
+  return respond(await save(category))
 }
 
 /**
- * Updates a category. A new image is uploaded first and the old one is deleted
- * only after the database change succeeded. The type cannot change while
- * products are assigned (they would no longer match their category's type).
+ * Updates a category. The type cannot change while products are assigned
+ * (they would no longer match their category's type).
  */
-export async function updateCategory(
-  id: string,
-  input: Partial<UpdateCategoryRequest>,
-  file: UploadFile | undefined,
-  storage: ImageStorage
-): Promise<AdminCategoryResponse> {
-  if (file) assertValidImages([file])
+export async function updateCategory(id: string, input: Partial<UpdateCategoryRequest>): Promise<AdminCategoryResponse> {
   const category = await loadCategory(id)
-  const { removeImage, ...fields } = input
-
-  if (fields.type && fields.type !== category.type) {
+  if (input.type && input.type !== category.type) {
     const assigned = await Product.countDocuments({ categoryIds: category._id })
     if (assigned > 0) {
       throw new AppError(409, 'CATEGORY_IN_USE', `${assigned} product(s) are in this category; move them to another category before changing its type.`, [
@@ -142,29 +122,26 @@ export async function updateCategory(
       ])
     }
   }
-  for (const [key, value] of Object.entries(fields)) if (value !== undefined) category.set(key, value)
-  await category.validate()
-
-  const oldImage = category.image ? { ...category.toObject().image } : undefined
-  const uploaded = file ? await uploadAll(storage, [file], IMAGE_FOLDER) : []
-  if (uploaded[0]) category.image = uploaded[0]
-  else if (removeImage) category.set('image', undefined)
-  try {
-    await save(category)
-  } catch (err) {
-    await destroyQuietly(storage, uploaded.flatMap(publicIdOf))
-    throw err
-  }
-  if ((uploaded[0] || removeImage) && oldImage) await destroyQuietly(storage, publicIdOf(oldImage as ImageAsset))
+  for (const [key, value] of Object.entries(input)) if (value !== undefined) category.set(key, value)
+  await save(category)
   return respond(category)
 }
 
-/** Deletes an empty category (no products, no sub-categories) and its image. */
+/**
+ * Deletes a category from MongoDB. Refused while any product uses it (products
+ * are never changed here), while a banner links to it, or while it has
+ * sub-categories. An image saved on a
+ * category before images were removed is deleted from Cloudinary with it.
+ */
 export async function deleteCategory(id: string, storage: ImageStorage): Promise<void> {
   const category = await loadCategory(id)
   const assigned = await Product.countDocuments({ categoryIds: category._id })
   if (assigned > 0) {
-    throw new AppError(409, 'CATEGORY_IN_USE', `${assigned} product(s) are in this category; move them to another category or deactivate it instead.`)
+    throw new AppError(409, 'CATEGORY_IN_USE', `This category is assigned to ${assigned} product${assigned === 1 ? '' : 's'}. Reassign ${assigned === 1 ? 'that product' : 'those products'} to another category first, then delete it.`, { productCount: assigned })
+  }
+  const banners = await Banner.countDocuments({ categoryId: category._id })
+  if (banners > 0) {
+    throw new AppError(409, 'CATEGORY_IN_USE', `This category is linked to ${banners} banner${banners === 1 ? '' : 's'}. Link ${banners === 1 ? 'that banner' : 'those banners'} to another category (Hero / Sub Banners) first, then delete it.`, { bannerCount: banners })
   }
   if (await Category.exists({ parentId: category._id })) {
     throw new AppError(409, 'CATEGORY_HAS_CHILDREN', 'This category has sub-categories; delete or move them first.')

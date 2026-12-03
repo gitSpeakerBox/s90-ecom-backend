@@ -9,6 +9,7 @@ import type {
   BaseCurrency,
   CurrencyCode,
   DiscountType,
+  JerseySizeType,
   OrderOptionCode,
   OrderSource,
   OrderStatus,
@@ -37,7 +38,7 @@ export interface Timestamps {
 /* ───────────── Product ───────────── */
 
 export interface ProductVariantDoc {
-  /** Size label; must be one of the sizes for the product type (enums.SIZES_BY_TYPE). */
+  /** Size label; valid for the product type / jersey size type (enums.sizeProblem). */
   size: string
   /** Optional variant SKU (unique across all products when set). */
   sku?: string
@@ -92,6 +93,8 @@ export interface ProductAttributesDoc {
 
 export interface ProductDoc extends Timestamps {
   type: ProductType
+  /** Jerseys only: men's, women's or kids' sizes (unset on products saved before = men's). */
+  sizeType?: JerseySizeType | null
   status: ProductStatus
   slug: string
   sku: string

@@ -26,13 +26,36 @@ export type ProductType = (typeof PRODUCT_TYPES)[number]
 export const PRODUCT_STATUSES = ['draft', 'active', 'blocked'] as const
 export type ProductStatus = (typeof PRODUCT_STATUSES)[number]
 
-/** Sizes the storefront sells (Admin › Products size options). */
-export const JERSEY_SIZES = ['XS', 'S', 'M', 'L', 'XL', 'XXL'] as const
-export const SHOE_SIZES = ['39', '40', '41', '42', '43', '44', '45'] as const
-export type JerseySize = (typeof JERSEY_SIZES)[number]
-export type ShoeSize = (typeof SHOE_SIZES)[number]
-export type ProductSize = JerseySize | ShoeSize
-export const SIZES_BY_TYPE: Record<ProductType, readonly string[]> = { jersey: JERSEY_SIZES, shoe: SHOE_SIZES }
+/** Jersey size types (Admin › Products): one per jersey product. */
+export const JERSEY_SIZE_TYPES = ['men', 'women', 'kids'] as const
+export type JerseySizeType = (typeof JERSEY_SIZE_TYPES)[number]
+
+/** Jersey letter sizes (all size types). */
+export const JERSEY_SIZES = ['XXS', 'XS', 'S', 'M', 'L', 'XL', 'XXL', '3XL', '4XL'] as const
+/** Additional numeric kids' sizes. */
+export const KIDS_NUMERIC_SIZES = ['16', '18', '20', '22', '24', '26', '28'] as const
+export type JerseySize = (typeof JERSEY_SIZES)[number] | (typeof KIDS_NUMERIC_SIZES)[number]
+export const JERSEY_SIZES_BY_TYPE: Record<JerseySizeType, readonly string[]> = {
+  men: JERSEY_SIZES,
+  women: JERSEY_SIZES,
+  kids: [...JERSEY_SIZES, ...KIDS_NUMERIC_SIZES],
+}
+/** Shoe sizes are entered by the admin: numeric, optionally with one decimal (e.g. 38, 42.5). */
+export const SHOE_SIZE_PATTERN = /^\d{1,2}(\.\d)?$/
+
+/**
+ * Why a size is not valid for a product, or null when it is. Jerseys use their
+ * size type's list (products saved before size types existed count as men's);
+ * shoes accept any numeric size from 1 to 60.
+ */
+export function sizeProblem(type: ProductType, sizeType: JerseySizeType | null | undefined, size: string): string | null {
+  if (type === 'jersey') {
+    const allowed = JERSEY_SIZES_BY_TYPE[sizeType ?? 'men']
+    return allowed.includes(size) ? null : `"${size}" is not a ${sizeType ?? 'men'}'s jersey size (${allowed.join(', ')})`
+  }
+  const n = Number(size)
+  return SHOE_SIZE_PATTERN.test(size) && n >= 1 && n <= 60 ? null : `"${size}" is not a shoe size (use numbers such as 38, 42 or 42.5)`
+}
 
 /** Jersey version chosen by the customer (Authentic costs extra). */
 export const JERSEY_VERSIONS = ['stadium', 'authentic'] as const
@@ -166,7 +189,7 @@ export const DISCOUNT_TYPES = ['percentage', 'fixed'] as const
 export type DiscountType = (typeof DISCOUNT_TYPES)[number]
 
 /** Keys of the Setting collection (one document per key; value shapes in validation/setting.schemas.ts). */
-export const SETTING_KEYS = ['shipping', 'currency', 'jersey_options', 'countries'] as const
+export const SETTING_KEYS = ['shipping', 'currency', 'jersey_options', 'countries', 'womens_size_chart'] as const
 export type SettingKey = (typeof SETTING_KEYS)[number]
 
 /* ───────────── Limits ───────────── */

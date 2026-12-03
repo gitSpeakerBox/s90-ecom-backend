@@ -272,9 +272,9 @@ Validation example (`400`):
 |---|---|---|
 | `GET /api/categories?type=jersey\|shoe&menu=true` | public | Active categories only |
 | `GET /api/admin/categories?type=` | `products:read` | Every category, with `productCount` |
-| `POST /api/admin/categories` | `catalog:write` | `{ name: { en, ar }, type, isActive?, showInMenu?, menuOrder?, slug? }`. The slug is generated from `name.en` when omitted. Multipart: fields as JSON in `data`, plus an optional `image` file uploaded to Cloudinary. |
-| `PATCH /api/admin/categories/:id` | `catalog:write` | Partial update. A new `image` file replaces the old one (the old file is deleted only after the save). `removeImage: true` removes the image. |
-| `DELETE /api/admin/categories/:id` | `catalog:write` | Only for a category with no products and no sub-categories (otherwise `409`). |
+| `POST /api/admin/categories` | `catalog:write` | `{ name: { en, ar }, type, isActive?, showInMenu?, menuOrder?, slug? }`. The slug is generated from `name.en` when omitted. JSON only: categories have no image. |
+| `PATCH /api/admin/categories/:id` | `catalog:write` | Partial update (JSON), at least one field. |
+| `DELETE /api/admin/categories/:id` | `catalog:write` | Removes the category from MongoDB. Refused with `409 CATEGORY_IN_USE` while products use it (reassign them first; products are never changed) or banners link to it, and `409 CATEGORY_HAS_CHILDREN` while it has sub-categories. |
 
 **Rules:**
 - **Duplicate name:** a category of the same type with the same English or Arabic name returns `409 CATEGORY_NAME_TAKEN`.

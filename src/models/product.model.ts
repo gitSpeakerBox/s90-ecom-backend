@@ -1,6 +1,6 @@
 import { model, Schema, type HydratedDocument, type Model } from 'mongoose'
 import type { PricedOption, ProductAttributesDoc, ProductCustomizationDoc, ProductDoc, ProductVariantDoc, ToggleOption } from '../types/documents.js'
-import { BASE_CURRENCY, LIMITS, PRODUCT_STATUSES, PRODUCT_TYPES, SIZES_BY_TYPE } from '../types/enums.js'
+import { BASE_CURRENCY, JERSEY_SIZE_TYPES, LIMITS, PRODUCT_STATUSES, PRODUCT_TYPES, sizeProblem } from '../types/enums.js'
 import { toJSONPlugin } from './plugins/toJSON.js'
 import {
   baseSchemaOptions,
@@ -74,6 +74,8 @@ export const productSchema = new Schema<ProductDoc>(
   {
     type: { type: String, required: true, enum: PRODUCT_TYPES, immutable: false },
     status: { type: String, required: true, enum: PRODUCT_STATUSES, default: 'draft' },
+    // Jerseys: men's / women's / kids' sizes. Shoes have none.
+    sizeType: { type: String, enum: [...JERSEY_SIZE_TYPES, null], default: undefined },
     slug: {
       type: String,
       required: true,
@@ -118,11 +120,13 @@ export const PAID_OPTIONS = ['nameNumber', 'authenticVersion', 'shorts', 'track'
 /** Cross-field rules that a single field validator cannot express. */
 productSchema.pre('validate', function () {
   const p = this
-  // Sizes must belong to the product type and appear once.
-  const allowed = SIZES_BY_TYPE[p.type]
+  // Size types are for jerseys only.
+  if (p.type === 'shoe' && p.sizeType) p.sizeType = undefined
+  // Sizes must belong to the product type (and jersey size type) and appear once.
   const seen = new Set<string>()
   p.variants.forEach((v, i) => {
-    if (allowed && !allowed.includes(v.size)) p.invalidate(`variants.${i}.size`, `"${v.size}" is not a ${p.type} size (${allowed.join(', ')})`)
+    const problem = sizeProblem(p.type, p.sizeType, v.size)
+    if (problem) p.invalidate(`variants.${i}.size`, problem)
     if (seen.has(v.size)) p.invalidate(`variants.${i}.size`, `size "${v.size}" is listed twice`)
     seen.add(v.size)
   })

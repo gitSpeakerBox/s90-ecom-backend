@@ -83,11 +83,34 @@ export const countriesSettingSchema = z
   .max(250)
   .refine((list) => new Set(list.map((c) => c.code)).size === list.length, 'country codes must be unique')
 
+/* ───────────── Women's size chart (Admin › Settings › Women's Size Chart) ───────────── */
+
+const chartCell = z.string().trim().max(40)
+
+/**
+ * Women's jersey measurement chart: same layout as the men's chart (Label,
+ * Length, Width, Weight, Height). Entered by an admin; nothing is pre-filled.
+ */
+export const womensSizeChartSchema = z.object({
+  rows: z
+    .array(z.object({ label: z.string().trim().min(1).max(10), length: chartCell, width: chartCell, weight: chartCell, height: chartCell }))
+    .max(30)
+    .superRefine((rows, ctx) => {
+      const seen = new Set<string>()
+      rows.forEach((row, i) => {
+        const key = row.label.toUpperCase()
+        if (seen.has(key)) ctx.addIssue({ code: 'custom', path: [i, 'label'], message: `size "${row.label}" is listed twice` })
+        seen.add(key)
+      })
+    }),
+})
+
 export const SETTING_VALUE_SCHEMAS = {
   shipping: shippingSettingSchema,
   currency: currencySettingSchema,
   jersey_options: jerseyOptionsSettingSchema,
   countries: countriesSettingSchema,
+  womens_size_chart: womensSizeChartSchema,
 } as const satisfies Record<SettingKey, z.ZodType>
 
 export interface SettingValues {
@@ -95,6 +118,7 @@ export interface SettingValues {
   currency: z.infer<typeof currencySettingSchema>
   jersey_options: z.infer<typeof jerseyOptionsSettingSchema>
   countries: z.infer<typeof countriesSettingSchema>
+  womens_size_chart: z.infer<typeof womensSizeChartSchema>
 }
 
 /** Admin request body: PUT /settings/:key */
@@ -103,6 +127,7 @@ export const updateSettingSchema = z.discriminatedUnion('key', [
   z.object({ key: z.literal('currency'), value: currencySettingSchema, description: z.string().max(200).optional() }),
   z.object({ key: z.literal('jersey_options'), value: jerseyOptionsSettingSchema, description: z.string().max(200).optional() }),
   z.object({ key: z.literal('countries'), value: countriesSettingSchema, description: z.string().max(200).optional() }),
+  z.object({ key: z.literal('womens_size_chart'), value: womensSizeChartSchema, description: z.string().max(200).optional() }),
 ])
 
 export const settingKeySchema = z.enum(SETTING_KEYS)
