@@ -26,12 +26,33 @@ export const SHIPPING_COUNTRY_CODES = Object.keys(SHIPPING_COUNTRIES) as Shippin
 /** Store rule: shipping is free from 3 units in the cart. */
 export const FREE_SHIPPING_MIN_QUANTITY = 3
 
+/** Longest delivery estimate an admin can enter, in days. */
+export const DELIVERY_DAYS_MAX = 60
+
+const deliveryDayCount = z
+  .number({ error: 'Enter a whole number of days.' })
+  .int('Enter a whole number of days.')
+  .min(1, 'Delivery takes at least 1 day.')
+  .max(DELIVERY_DAYS_MAX, `Use ${DELIVERY_DAYS_MAX} days or fewer.`)
+
+/** Estimated delivery time to a country: from `min` to `max` days (equal for an exact number). */
+export const deliveryDaysSchema = z
+  .object({ min: deliveryDayCount, max: deliveryDayCount })
+  .strict()
+  .refine((d) => d.min <= d.max, { path: ['max'], message: 'The maximum days must be at least the minimum days.' })
+
 export const shippingRateSchema = z
   .object({
     countryCode: z.enum(SHIPPING_COUNTRY_CODES as [ShippingCountryCode, ...ShippingCountryCode[]]),
     currency: z.enum(CURRENCY_CODES),
     /** Shipping charge in `currency` (non-negative, up to 2 decimals). */
     fee: moneySchema(),
+    /**
+     * Estimated delivery days (Admin › Settings › Shipping & Delivery). Shown on
+     * the product page, at checkout and on the order confirmation. Optional so
+     * charges saved before this field existed stay valid; the Admin form always sends it.
+     */
+    deliveryDays: deliveryDaysSchema.optional(),
   })
   .superRefine((rate, ctx) => {
     const expected = SHIPPING_COUNTRIES[rate.countryCode]?.currency
@@ -83,34 +104,11 @@ export const countriesSettingSchema = z
   .max(250)
   .refine((list) => new Set(list.map((c) => c.code)).size === list.length, 'country codes must be unique')
 
-/* ───────────── Women's size chart (Admin › Settings › Women's Size Chart) ───────────── */
-
-const chartCell = z.string().trim().max(40)
-
-/**
- * Women's jersey measurement chart: same layout as the men's chart (Label,
- * Length, Width, Weight, Height). Entered by an admin; nothing is pre-filled.
- */
-export const womensSizeChartSchema = z.object({
-  rows: z
-    .array(z.object({ label: z.string().trim().min(1).max(10), length: chartCell, width: chartCell, weight: chartCell, height: chartCell }))
-    .max(30)
-    .superRefine((rows, ctx) => {
-      const seen = new Set<string>()
-      rows.forEach((row, i) => {
-        const key = row.label.toUpperCase()
-        if (seen.has(key)) ctx.addIssue({ code: 'custom', path: [i, 'label'], message: `size "${row.label}" is listed twice` })
-        seen.add(key)
-      })
-    }),
-})
-
 export const SETTING_VALUE_SCHEMAS = {
   shipping: shippingSettingSchema,
   currency: currencySettingSchema,
   jersey_options: jerseyOptionsSettingSchema,
   countries: countriesSettingSchema,
-  womens_size_chart: womensSizeChartSchema,
 } as const satisfies Record<SettingKey, z.ZodType>
 
 export interface SettingValues {
@@ -118,7 +116,6 @@ export interface SettingValues {
   currency: z.infer<typeof currencySettingSchema>
   jersey_options: z.infer<typeof jerseyOptionsSettingSchema>
   countries: z.infer<typeof countriesSettingSchema>
-  womens_size_chart: z.infer<typeof womensSizeChartSchema>
 }
 
 /** Admin request body: PUT /settings/:key */
@@ -127,7 +124,6 @@ export const updateSettingSchema = z.discriminatedUnion('key', [
   z.object({ key: z.literal('currency'), value: currencySettingSchema, description: z.string().max(200).optional() }),
   z.object({ key: z.literal('jersey_options'), value: jerseyOptionsSettingSchema, description: z.string().max(200).optional() }),
   z.object({ key: z.literal('countries'), value: countriesSettingSchema, description: z.string().max(200).optional() }),
-  z.object({ key: z.literal('womens_size_chart'), value: womensSizeChartSchema, description: z.string().max(200).optional() }),
 ])
 
 export const settingKeySchema = z.enum(SETTING_KEYS)

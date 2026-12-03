@@ -189,7 +189,7 @@ export const DISCOUNT_TYPES = ['percentage', 'fixed'] as const
 export type DiscountType = (typeof DISCOUNT_TYPES)[number]
 
 /** Keys of the Setting collection (one document per key; value shapes in validation/setting.schemas.ts). */
-export const SETTING_KEYS = ['shipping', 'currency', 'jersey_options', 'countries', 'womens_size_chart'] as const
+export const SETTING_KEYS = ['shipping', 'currency', 'jersey_options', 'countries'] as const
 export type SettingKey = (typeof SETTING_KEYS)[number]
 
 /* ───────────── Limits ───────────── */

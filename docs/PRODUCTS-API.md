@@ -309,18 +309,20 @@ These are stored in the existing `settings` collection under key `shipping`, man
 | Method & path | Access | Notes |
 |---|---|---|
 | `GET /api/settings/:key` | public | `{ key, value, updatedAt }`. `value` is `null` until an admin saves the setting. |
-| `GET /api/admin/settings/shipping` | `dashboard:read` | Every delivery country with its currency and charge. The initial charges are shown while nothing is saved (`saved: false`). |
+| `GET /api/admin/settings/shipping` | `dashboard:read` | Every delivery country with its currency, charge and `deliveryDays`. The initial charges are shown while nothing is saved (`saved: false`); example delivery days are shown until they are saved (`deliveryDaysSaved: false`). |
 | `GET /api/admin/settings/:key` | `dashboard:read` | The stored setting. |
 | `PUT /api/admin/settings/:key` | `settings:write` (admin role only) | Body `{ "value": … }`, validated against the key's schema. |
 
 **Shipping value:**
 
 ```json
-{ "rates": [ { "countryCode": "QA", "currency": "QAR", "fee": 40 }, { "countryCode": "IN", "currency": "INR", "fee": 30 } ],
+{ "rates": [ { "countryCode": "QA", "currency": "QAR", "fee": 40, "deliveryDays": { "min": 3, "max": 5 } },
+             { "countryCode": "IN", "currency": "INR", "fee": 30, "deliveryDays": { "min": 4, "max": 7 } } ],
   "freeShippingMinQuantity": 3 }
 ```
 
 - **Countries:** QA/QAR, IN/INR, SA/SAR, OM/OMR, AE/AED. A charge must be in its own country's currency and must be a non-negative number with up to 2 decimals.
+- **Delivery days:** `deliveryDays: { min, max }`, whole numbers from 1 to 60 with `min ≤ max`. Shown to customers (product page, checkout, order confirmation) for the customer's delivery country; nothing is shown for a country without saved delivery days. Optional in the API so charges saved earlier stay valid; the Admin form always sends it.
 - **Free shipping (quantity rule):** with 1–2 units in the whole cart (all lines added up), the delivery country's charge applies. From `freeShippingMinQuantity` units (default 3) shipping is free. The former QAR subtotal threshold is no longer used.
 
 ## Cart pricing: `POST /api/checkout/quote`
@@ -328,7 +330,7 @@ These are stored in the existing `settings` collection under key `shipping`, man
 Body: `{ "items": [{ "productId", "size", "quantity", "version"?: "stadium"|"authentic", "addOn"?: "shorts"|"track", "nameNumber"?: { "name"?, "number"? } }], "countryCode"?: "QA" }`.
 
 With `countryCode` (the delivery country), the answer also includes `shipping`, calculated from the saved settings:
-- `{ ok: true, shipping: { countryCode, currency, fee, standardFee, freeShipping, totalQuantity, freeShippingMinQuantity } }`, with the fee in that country's currency. `totalQuantity` counts the units of every line that can be bought. Or:
+- `{ ok: true, shipping: { countryCode, currency, fee, standardFee, freeShipping, totalQuantity, freeShippingMinQuantity, deliveryDays } }` (`deliveryDays` is `{ min, max }` or `null`), with the fee in that country's currency. `totalQuantity` counts the units of every line that can be bought. Or:
 - `{ ok: false, code: "SHIPPING_UNAVAILABLE" }`.
 
 **There is no price field.** Unknown fields, such as a `price`, are rejected with `400`. Every price is read from the stored product.
