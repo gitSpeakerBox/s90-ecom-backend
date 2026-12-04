@@ -281,6 +281,22 @@ Validation example (`400`):
 - **Type change:** changing a category's type while products are assigned to it returns `409 CATEGORY_IN_USE`.
 - **Inactive categories:** an inactive category disappears from the storefront. Its products keep the category.
 
+## Badges
+
+Normal badges and sponsor badges share the one `badges` collection (`type: normal | sponsor`). Products reference badges by ID (`badgeIds`).
+
+| Method & path | Access | Notes |
+|---|---|---|
+| `GET /api/admin/badges` | `products:read` | Every badge (active and inactive, both types), newest first, with `productCount` |
+| `POST /api/admin/badges` | `catalog:write` | `{ type, name: { en, ar }, price?, style?, isActive? }` as JSON, or multipart with these fields as JSON in `data` and an `image` file (PNG, JPEG, WebP or AVIF; uploaded to Cloudinary). A sponsor badge needs an image (its logo). |
+| `PATCH /api/admin/badges/:id` | `catalog:write` | Partial update, same body (JSON or multipart). A new `image` file replaces the old one; `removeImage: true` clears it (not allowed for a sponsor badge). Products keep the badge. |
+| `DELETE /api/admin/badges/:id` | `catalog:write` | Deletes the badge and removes it from every product that carries it, in one transaction (their other badges are kept; orders keep their snapshot). Responds `200 { data: { removedFromProducts } }`. |
+
+**Rules:**
+- **Duplicate name:** badge names (`name.en`) are unique across both types, ignoring case: `409 BADGE_NAME_TAKEN`.
+- **Images** are never sent as URLs, only as uploaded files.
+- **Inactive badges** stay on their products but are not shown on the storefront.
+
 ## Banners (Hero Banners / Sub Banners)
 
 | Method & path | Access | Notes |
@@ -327,7 +343,9 @@ These are stored in the existing `settings` collection under key `shipping`, man
 
 ## Cart pricing: `POST /api/checkout/quote`
 
-Body: `{ "items": [{ "productId", "size", "quantity", "version"?: "stadium"|"authentic", "addOn"?: "shorts"|"track", "nameNumber"?: { "name"?, "number"? } }], "countryCode"?: "QA" }`.
+Body: `{ "items": [{ "productId", "size", "quantity", "version"?: "stadium"|"authentic", "addOn"?: "shorts"|"track", "nameNumber"?: { "name"?, "number"? }, "badgeIds"?: ["…"] }], "countryCode"?: "QA" }`.
+
+**Badges (`badgeIds`):** jerseys only. Each ID must be one of the product's own badges (`badgeIds` of the product), active and with an image; text-only badges are product labels and cannot be bought. Each badge is priced from its saved record and added to `itemPrice`. Otherwise the line fails with `OPTION_UNAVAILABLE`.
 
 With `countryCode` (the delivery country), the answer also includes `shipping`, calculated from the saved settings:
 - `{ ok: true, shipping: { countryCode, currency, fee, standardFee, freeShipping, totalQuantity, freeShippingMinQuantity, deliveryDays } }` (`deliveryDays` is `{ min, max }` or `null`), with the fee in that country's currency. `totalQuantity` counts the units of every line that can be bought. Or:
@@ -336,7 +354,7 @@ With `countryCode` (the delivery country), the answer also includes `shipping`, 
 **There is no price field.** Unknown fields, such as a `price`, are rejected with `400`. Every price is read from the stored product.
 
 Each line returns either:
-- `{ ok: true, itemPrice, lineTotal, options: [{ code, label, price }], version, addOn }`, or
+- `{ ok: true, itemPrice, lineTotal, options: [{ code, label, price }], badges: [{ id, type, name: { en, ar }, price }], version, addOn }`, or
 - `{ ok: false, code, message }`, where `code` is `OPTION_UNAVAILABLE`, `SIZE_UNAVAILABLE` or `PRODUCT_UNAVAILABLE`.
 
 The response also includes `subtotal`. The storefront cart re-prices its lines with this endpoint, and an order API must use the same pricing (`priceCartLine` in `services/pricing.service.ts`).
@@ -356,7 +374,7 @@ Transactions need a replica set. MongoDB Atlas always is one. On a standalone lo
 - `postman/S90-Sport-Products.postman_collection.json` has 93 requests and 175 assertions in six folders: create & validation, images, update & availability, storefront, authorization, delete.
 - It needs the `S90 SPORT – Local` environment with:
   - `adminEmail`, `adminPassword`, `staffEmail`, `staffPassword`;
-  - `jerseyCategoryId`, `jerseyCategorySlug`, `shoeCategoryId`, `badgeId`. Categories and badges have no API yet, so create these records first.
+  - `jerseyCategoryId`, `jerseyCategorySlug`, `shoeCategoryId`, `badgeId`. Create these records first (Admin › Categories and Admin › Badges).
 - Run it from the `postman/` folder; the image fixtures are in `postman/fixtures/`.
   It creates its own products (names include a run ID) and deletes them all at the end.
   With a real Cloudinary account it uploads, and then deletes, a few 8×8 pixel test images.

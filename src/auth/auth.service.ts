@@ -11,7 +11,7 @@ import { hashPassword, verifyAgainstDummy, verifyPassword } from './password.js'
 export const authErrors = {
   unauthenticated: () => new AppError(401, 'UNAUTHENTICATED', 'Please sign in to continue.'),
   invalidCredentials: () => new AppError(401, 'INVALID_CREDENTIALS', 'Incorrect email or password.'),
-  blocked: () => new AppError(403, 'ACCOUNT_BLOCKED', 'This account has been blocked. Please contact customer support.'),
+  blocked: () => new AppError(403, 'ACCOUNT_BLOCKED', 'Your account has been blocked. Your account access has been restricted. Please contact the store administrator for assistance.'),
   locked: (until: Date) =>
     new AppError(
       429,

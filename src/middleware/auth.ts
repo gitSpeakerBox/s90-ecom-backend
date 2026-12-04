@@ -67,9 +67,14 @@ export function createAuthMiddleware(cookies: SessionCookies): AuthMiddleware {
         throw authErrors.unauthenticated()
       }
       if (user.status !== 'active') {
-        // Blocked while signed in: end every session of the account, not just this one.
-        await revokeUserSessions(user._id)
-        cookies.clear(res, scope)
+        if (scope === 'admin') {
+          // Blocked staff/admin: end every session of the account.
+          await revokeUserSessions(user._id)
+          cookies.clear(res, scope)
+        }
+        // Blocked customer: the session gives no access (this check runs on every
+        // request) but is kept, so every page load answers ACCOUNT_BLOCKED and the
+        // storefront keeps showing the blocked-account page. Unblocking deletes it.
         throw authErrors.blocked()
       }
       if (scope === 'admin' && !hasAdminAccess(user.roles)) {

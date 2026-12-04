@@ -1,9 +1,11 @@
 import { Router } from 'express'
 import { createAdminAuthRouter, type AuthDeps } from '../auth.routes.js'
+import { createAdminBadgesRouter } from './badges.routes.js'
 import { createAdminBannersRouter } from './banners.routes.js'
 import { createAdminCategoriesRouter } from './categories.routes.js'
 import { createAdminSettingsRouter } from '../settings.routes.js'
 import { createAdminProductsRouter, type ProductAdminDeps } from './products.routes.js'
+import { createAdminUsersRouter } from './users.routes.js'
 
 /**
  * /api/admin — the Admin dashboard API.
@@ -22,8 +24,10 @@ export function createAdminRouter(deps: AuthDeps & ProductAdminDeps): Router {
   router.use(deps.auth.requireSession('admin'), deps.auth.requireCsrf)
   router.use('/products', createAdminProductsRouter(deps))
   router.use('/categories', createAdminCategoriesRouter(deps))
+  router.use('/badges', createAdminBadgesRouter(deps))
   router.use('/banners', createAdminBannersRouter(deps))
   router.use('/settings', createAdminSettingsRouter(deps.auth))
+  router.use('/users', createAdminUsersRouter(deps.auth))
 
   return router
 }

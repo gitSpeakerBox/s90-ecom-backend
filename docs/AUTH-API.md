@@ -24,7 +24,9 @@ Base URL (local): `http://localhost:4000`. All bodies are JSON (`Content-Type: a
   - In addition, any state-changing request whose `Origin` (or `Referer`) is not in `FRONTEND_URL` is
     rejected with `403 ORIGIN_NOT_ALLOWED`.
 - **Each request re-checks the account in the database.** A blocked account, a removed role or a deleted user
-  takes effect on the next request, and that account's sessions are ended. Roles and permissions are never taken
+  takes effect on the next request. Staff/admin sessions of a blocked account are ended; a blocked customer's
+  storefront sessions give no access but are kept (every request answers `403 ACCOUNT_BLOCKED`, so the storefront
+  keeps showing the blocked-account page) and are deleted when the account is unblocked. Roles and permissions are never taken
   from the request.
 - **Passwords:**
   - Hashed with Argon2id (19 MiB, t=2, p=1) and never returned.
@@ -127,7 +129,7 @@ Header `X-CSRF-Token` (when a session exists). Ends the session and clears the c
 |---|---|
 | `200` | Session payload (use it to restore the user and the CSRF token after a reload) |
 | `401 UNAUTHENTICATED` | No session, or it expired |
-| `403 ACCOUNT_BLOCKED` | Blocked since signing in (all sessions ended) |
+| `403 ACCOUNT_BLOCKED` | Blocked since signing in (the session gives no access) |
 
 ### `POST /api/auth/refresh`
 
@@ -146,7 +148,7 @@ alive automatically, so the frontend only needs this after sensitive actions or 
 Every `/api/account/*` route needs a storefront session. The customer is identified **only** by the session cookie:
 - IDs in the URL or query (such as `?userId=`) are ignored;
 - another customer's order answers `404`, exactly like a missing one;
-- a blocked account is signed out (`403 ACCOUNT_BLOCKED`).
+- a blocked account is refused (`403 ACCOUNT_BLOCKED`).
 
 Responses are sent with `Cache-Control: no-store`.
 
@@ -164,8 +166,9 @@ Each order carries its number, status and status dates, payment method and statu
   The session cookie is HttpOnly; nothing about the session is stored in localStorage.
 - **On page load** the app calls `GET /api/auth/me` to restore the session and its CSRF token, which is kept in memory only.
   Protected routes wait for this check.
-- **Ending the session:** a `401`, or `403 ACCOUNT_BLOCKED`, from any customer request signs the user out.
-  The session is also re-checked when the tab becomes visible again.
+- **Ending the session:** a `401` from any customer request signs the user out. `403 ACCOUNT_BLOCKED` (from any
+  customer request, including `me`) signs the user out and shows the blocked-account page (`/account-blocked`) on
+  every route. The session is also re-checked when the tab becomes visible again and on navigation.
 - **Error messages:** API errors are shown with English and Arabic messages per error code (`auth.errors.api.*` in the locales).
 - **Not available yet:** phone OTP, Google sign-in and password reset remain disabled until approved and configured.
 
@@ -209,6 +212,16 @@ npm run admin:create -- --promote          # give an existing account the admin 
 Non-interactive (e.g. a hosting shell): set `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `ADMIN_FIRST_NAME` and optionally
 `ADMIN_LAST_NAME` **in the command's environment**. They are not read from `.env`, so the password is never stored in a file.
 The script never prints the password. `admin:create:dev` runs it from the TypeScript sources.
+
+## Admin › Users (`/api/admin/users`)
+
+Accounts from the `users` collection (the one registration and sign-in use). Admin session + CSRF required.
+
+| Method & path | Permission | Notes |
+|---|---|---|
+| `GET /api/admin/users?kind=customers` | `customers:read` | Customer accounts (role `customer`, no staff/admin role), newest first: `{ id, name, firstName, lastName?, email, phone, roles, status, signInMethods, createdAt, lastLoginAt }` |
+| `GET /api/admin/users?kind=staff` | `customers:read` | Staff and admin accounts (read-only) |
+| `PATCH /api/admin/users/:id/status` | `users:manage` (admin) | Body `{ "status": "active" | "blocked" }`. Customers only (`409 NOT_A_CUSTOMER` otherwise). Blocking applies to the next request; unblocking deletes the customer's sessions so they sign in again. |
 
 ## Error codes
 

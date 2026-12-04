@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { BADGE_STYLES, BADGE_TYPES, BANNER_KINDS, BANNER_PLACEMENTS, PLACEMENTS_BY_KIND, PRODUCT_TYPES } from '../types/enums.js'
-import { ALWAYS_REFINE, NOT_EMPTY, booleanQuerySchema, imageSchema, localizedTextSchema, moneySchema, objectIdSchema, partialLocalizedTextSchema, partialUpdate, slugSchema } from './common.schemas.js'
+import { ALWAYS_REFINE, NOT_EMPTY, booleanQuerySchema, localizedTextSchema, moneySchema, objectIdSchema, partialLocalizedTextSchema, partialUpdate, slugSchema } from './common.schemas.js'
 
 /** Category, Badge and Banner requests (Admin › Categories, Badges, Hero / Sub Banners). */
 
@@ -29,20 +29,21 @@ export const categoryListQuerySchema = z.object({
 
 /* ───────────── Badge ───────────── */
 
+// The badge image is never sent as a URL: it is uploaded as the multipart `image` file
+// (stored in Cloudinary). `removeImage: true` clears it on update.
 const badgeFields = z.object({
   type: z.enum(BADGE_TYPES),
   name: localizedTextSchema,
-  image: imageSchema.optional(),
   price: moneySchema().default(0),
   style: z.enum(BADGE_STYLES).default('light'),
   isActive: z.boolean().default(true),
 })
 
-export const createBadgeSchema = badgeFields.superRefine((input, ctx) => {
-  const b = input as { type?: unknown; image?: unknown }
-  if (b.type === 'sponsor' && !b.image) ctx.addIssue({ code: 'custom', path: ['image'], message: 'a sponsor badge needs a logo image' })
-}, ALWAYS_REFINE)
-export const updateBadgeSchema = partialUpdate(badgeFields).refine(...NOT_EMPTY)
+export const createBadgeSchema = badgeFields.strict()
+export const updateBadgeFieldsSchema = partialUpdate(badgeFields)
+  .extend({ removeImage: z.literal(true).optional() })
+  .strict()
+export const updateBadgeSchema = updateBadgeFieldsSchema.refine(...NOT_EMPTY)
 
 /* ───────────── Banner ───────────── */
 
