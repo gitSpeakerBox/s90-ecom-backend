@@ -1,6 +1,18 @@
 import { Setting } from '../models/setting.model.js'
 import type { SettingKey } from '../types/enums.js'
-import { FREE_SHIPPING_MIN_QUANTITY, SETTING_VALUE_SCHEMAS, SHIPPING_COUNTRIES, type SettingValues, type ShippingCountryCode } from '../validation/setting.schemas.js'
+import { AppError } from '../utils/AppError.js'
+import {
+  FREE_SHIPPING_MIN_QUANTITY,
+  KNOWN_CURRENCIES,
+  LEGACY_SHIPPING_COUNTRIES,
+  SETTING_VALUE_SCHEMAS,
+  SHIPPING_COUNTRIES_MAX,
+  currencyConflicts,
+  type LegacyShippingCountryCode,
+  type SettingValues,
+  type ShippingCountryInput,
+  type ShippingRate,
+} from '../validation/setting.schemas.js'
 
 /**
  * Store settings (one MongoDB document per key in the `settings` collection).
@@ -40,9 +52,10 @@ export async function saveSetting<K extends SettingKey>(key: K, value: SettingVa
 /**
  * Initial charges for Admin › Settings › Shipping & Delivery, as specified for
  * the store. They are only shown in the Admin form until an admin saves the
- * setting; checkout uses saved values only.
+ * setting (or adds, edits or deletes a country, which saves the list); checkout
+ * uses saved values only.
  */
-export const SHIPPING_INITIAL_FEES: Record<ShippingCountryCode, number> = { QA: 40, IN: 30, SA: 25, OM: 25, AE: 30 }
+export const SHIPPING_INITIAL_FEES: Record<LegacyShippingCountryCode, number> = { QA: 40, IN: 30, SA: 25, OM: 25, AE: 30 }
 
 export interface DeliveryDays {
   min: number
@@ -54,12 +67,32 @@ export interface DeliveryDays {
  * delivery days were never saved. Like the initial charges they are not used
  * by the storefront: customers only see saved values.
  */
-export const DELIVERY_DAYS_EXAMPLES: Record<ShippingCountryCode, DeliveryDays> = {
+export const DELIVERY_DAYS_EXAMPLES: Record<LegacyShippingCountryCode, DeliveryDays> = {
   QA: { min: 3, max: 5 },
   IN: { min: 4, max: 7 },
   SA: { min: 3, max: 6 },
   OM: { min: 3, max: 6 },
   AE: { min: 2, max: 4 },
+}
+
+/** The store's original delivery countries, as shown in the Admin form before anything was saved. */
+function initialRates(): ShippingRate[] {
+  return (Object.keys(LEGACY_SHIPPING_COUNTRIES) as LegacyShippingCountryCode[]).map((code) => {
+    const c = LEGACY_SHIPPING_COUNTRIES[code]
+    const cur = KNOWN_CURRENCIES[c.currency]
+    return {
+      countryCode: code,
+      flag: code.toLowerCase(),
+      name: { ...c.name },
+      dialCode: c.dialCode,
+      currency: c.currency,
+      currencySymbol: cur.symbol,
+      exchangeRate: cur.exchangeRate,
+      currencyDecimals: cur.decimals,
+      fee: SHIPPING_INITIAL_FEES[code],
+      isActive: true,
+    }
+  })
 }
 
 export interface ShippingQuote {
@@ -81,13 +114,13 @@ export type ShippingResult = { ok: true; shipping: ShippingQuote } | { ok: false
 
 /**
  * Server-side shipping charge for the delivery country, from the saved setting
- * (in that country's currency). Quantity rule: with fewer than
- * `freeShippingMinQuantity` (3) units in the whole cart the country's charge
- * applies; from 3 units shipping is free.
+ * (in that country's currency). Hidden (inactive) countries are not shipped to.
+ * Quantity rule: with fewer than `freeShippingMinQuantity` (3) units in the
+ * whole cart the country's charge applies; from 3 units shipping is free.
  */
 export async function shippingFor(countryCode: string, totalQuantity: number): Promise<ShippingResult> {
   const { value } = await getSetting('shipping')
-  const rate = value?.rates.find((r) => r.countryCode === countryCode.toUpperCase())
+  const rate = value?.rates.find((r) => r.countryCode === countryCode.toUpperCase() && r.isActive)
   if (!rate) return { ok: false, code: 'SHIPPING_UNAVAILABLE', message: 'Shipping to this country is not available.' }
   const minQuantity = value?.freeShippingMinQuantity ?? FREE_SHIPPING_MIN_QUANTITY
   const units = Math.max(0, Math.floor(totalQuantity))
@@ -107,21 +140,149 @@ export async function shippingFor(countryCode: string, totalQuantity: number): P
   }
 }
 
-/** Admin form rows: every delivery country with its saved charge (or the initial charge while unsaved). */
+/** Currencies offered in the Admin form (selecting one pre-fills its symbol, rate and decimals). */
+export function knownCurrencies() {
+  return (Object.keys(KNOWN_CURRENCIES) as (keyof typeof KNOWN_CURRENCIES)[]).map((code) => ({ code, ...KNOWN_CURRENCIES[code] }))
+}
+
+/** Admin form rows: every configured delivery country (the initial ones while nothing is saved). */
 export async function adminShippingSettings() {
   const stored = await getSetting('shipping')
-  const rows = (Object.keys(SHIPPING_COUNTRIES) as ShippingCountryCode[]).map((code) => {
-    const saved = stored.value?.rates.find((r) => r.countryCode === code)
+  const rates = stored.value?.rates ?? initialRates()
+  const rows = rates.map((r) => {
+    const example = DELIVERY_DAYS_EXAMPLES[r.countryCode as LegacyShippingCountryCode]
     return {
-      countryCode: code,
-      name: SHIPPING_COUNTRIES[code].name,
-      currency: SHIPPING_COUNTRIES[code].currency,
-      fee: saved ? saved.fee : SHIPPING_INITIAL_FEES[code],
-      saved: Boolean(saved),
-      deliveryDays: saved?.deliveryDays ?? DELIVERY_DAYS_EXAMPLES[code],
-      /** False while the delivery days are the example values (not saved yet). */
-      deliveryDaysSaved: Boolean(saved?.deliveryDays),
+      ...r,
+      /** False while the charge is the initial value (not saved yet). */
+      saved: stored.value !== null,
+      deliveryDays: r.deliveryDays ?? example ?? null,
+      /** False while the delivery days are example values (or missing). */
+      deliveryDaysSaved: Boolean(r.deliveryDays),
     }
   })
-  return { saved: stored.value !== null, updatedAt: stored.updatedAt, freeShippingMinQuantity: stored.value?.freeShippingMinQuantity ?? FREE_SHIPPING_MIN_QUANTITY, rates: rows }
+  return {
+    saved: stored.value !== null,
+    updatedAt: stored.updatedAt,
+    freeShippingMinQuantity: stored.value?.freeShippingMinQuantity ?? FREE_SHIPPING_MIN_QUANTITY,
+    rates: rows,
+    currencies: knownCurrencies(),
+  }
+}
+
+/** A country as the storefront needs it (navbar, currency, checkout), without its charge. */
+export interface StorefrontCountry {
+  code: string
+  name: { en: string; ar: string }
+  flag: string
+  dialCode?: string
+  currency: { code: string; symbol: string; exchangeRate: number; decimals: number }
+}
+
+/**
+ * GET /api/settings/shipping/countries — the countries customers can choose
+ * (navbar, checkout): every active country the admin configured. Until the
+ * shipping setting is saved for the first time these are the store's
+ * original countries (shipping stays unavailable until charges are saved).
+ */
+export async function storefrontCountries(): Promise<{ configured: boolean; countries: StorefrontCountry[] }> {
+  const stored = await getSetting('shipping')
+  const rates = stored.value?.rates ?? initialRates()
+  return {
+    configured: stored.value !== null,
+    countries: rates
+      .filter((r) => r.isActive)
+      .map((r) => ({
+        code: r.countryCode,
+        name: { en: r.name.en, ar: r.name.ar ?? '' },
+        flag: r.flag,
+        ...(r.dialCode ? { dialCode: r.dialCode } : {}),
+        currency: { code: r.currency, symbol: r.currencySymbol, exchangeRate: r.exchangeRate, decimals: r.currencyDecimals },
+      })),
+  }
+}
+
+/* ───────────── Add / edit / delete a delivery country ───────────── */
+
+/** The saved list to change: the saved setting, or the initial countries on the first change. */
+async function currentShipping(): Promise<SettingValues['shipping']> {
+  const stored = await getSetting('shipping')
+  if (stored.value) return stored.value
+  // Nothing saved yet: the first change saves the initial countries shown in the
+  // Admin form together with it (example delivery days included, as shown there).
+  return {
+    rates: initialRates().map((r) => ({ ...r, deliveryDays: DELIVERY_DAYS_EXAMPLES[r.countryCode as LegacyShippingCountryCode] })),
+    freeShippingMinQuantity: FREE_SHIPPING_MIN_QUANTITY,
+  }
+}
+
+/** Rejects a list where one currency would have two different rates, symbols or decimals. */
+function assertNoCurrencyConflict(rates: ShippingRate[], changedCode: string) {
+  const conflict = currencyConflicts(
+    // The changed country last, so the message names the country it conflicts with.
+    [...rates.filter((r) => r.countryCode !== changedCode), ...rates.filter((r) => r.countryCode === changedCode)]
+  ).find(Boolean)
+  if (conflict) {
+    throw new AppError(409, 'CURRENCY_CONFLICT', conflict.message, [{ path: conflict.field, message: conflict.message }])
+  }
+}
+
+async function saveRates(value: SettingValues['shipping']) {
+  await saveSetting('shipping', value)
+  return adminShippingSettings()
+}
+
+function toRate(input: Omit<ShippingCountryInput, 'countryCode'>, countryCode: string): ShippingRate {
+  return {
+    countryCode,
+    flag: countryCode.toLowerCase(),
+    name: { en: input.name.en, ar: input.name.ar ?? '' },
+    ...(input.dialCode ? { dialCode: input.dialCode } : {}),
+    currency: input.currency,
+    currencySymbol: input.currencySymbol,
+    exchangeRate: input.exchangeRate,
+    currencyDecimals: input.currencyDecimals,
+    fee: input.fee,
+    deliveryDays: input.deliveryDays,
+    isActive: input.isActive,
+  }
+}
+
+function assertKeepsAnActiveCountry(rates: ShippingRate[]) {
+  if (!rates.some((r) => r.isActive)) {
+    throw new AppError(409, 'LAST_ACTIVE_COUNTRY', 'At least one country must stay active: customers need a country to shop in.')
+  }
+}
+
+export async function addShippingCountry(input: ShippingCountryInput) {
+  const current = await currentShipping()
+  if (current.rates.some((r) => r.countryCode === input.countryCode)) {
+    const existing = current.rates.find((r) => r.countryCode === input.countryCode)
+    throw new AppError(409, 'COUNTRY_EXISTS', `${existing?.name.en ?? input.countryCode} (${input.countryCode}) is already in the list. Edit it instead.`, [
+      { path: 'countryCode', message: 'This country is already in the list.' },
+    ])
+  }
+  if (current.rates.length >= SHIPPING_COUNTRIES_MAX) throw AppError.badRequest(`Up to ${SHIPPING_COUNTRIES_MAX} countries can be configured.`)
+  const rates = [...current.rates, toRate(input, input.countryCode)]
+  assertNoCurrencyConflict(rates, input.countryCode)
+  assertKeepsAnActiveCountry(rates)
+  return saveRates({ ...current, rates })
+}
+
+export async function updateShippingCountry(countryCode: string, input: Omit<ShippingCountryInput, 'countryCode'>) {
+  const code = countryCode.toUpperCase()
+  const current = await currentShipping()
+  if (!current.rates.some((r) => r.countryCode === code)) throw AppError.notFound(`No delivery country with the code ${code}.`)
+  const rates = current.rates.map((r) => (r.countryCode === code ? toRate(input, code) : r))
+  assertNoCurrencyConflict(rates, code)
+  assertKeepsAnActiveCountry(rates)
+  return saveRates({ ...current, rates })
+}
+
+export async function deleteShippingCountry(countryCode: string) {
+  const code = countryCode.toUpperCase()
+  const current = await currentShipping()
+  if (!current.rates.some((r) => r.countryCode === code)) throw AppError.notFound(`No delivery country with the code ${code}.`)
+  const rates = current.rates.filter((r) => r.countryCode !== code)
+  assertKeepsAnActiveCountry(rates)
+  return saveRates({ ...current, rates })
 }

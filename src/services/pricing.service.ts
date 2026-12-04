@@ -3,7 +3,7 @@ import { Badge } from '../models/badge.model.js'
 import { Product } from '../models/product.model.js'
 import type { BadgeDoc, ProductDoc } from '../types/documents.js'
 import type { OrderLineInput, QuoteRequest } from '../types/dto/requests.js'
-import type { OrderOptionCode } from '../types/enums.js'
+import type { JerseyAddOn, OrderOptionCode } from '../types/enums.js'
 import { normalizeCustomization } from './product.service.js'
 
 /**
@@ -42,6 +42,8 @@ export type CartLineQuote =
       quantity: number
       version: 'stadium' | 'authentic' | null
       addOn: 'shorts' | 'track' | null
+      /** Every chosen add-on (checkout: at most one; Admin › Manual Order: Shorts and/or Track). */
+      addOns: JerseyAddOn[]
       /** Product price (QAR). */
       unitPrice: number
       options: PricedLineOption[]
@@ -55,7 +57,8 @@ export type CartLineQuote =
 
 const round = (n: number) => Math.round(n * 100) / 100
 
-type Line = OrderLineInput
+/** A checkout line; Admin manual orders may also carry several add-ons (`addOns`). */
+type Line = OrderLineInput & { addOns?: JerseyAddOn[] }
 
 export function priceCartLine(
   product: (ProductDoc & { _id: Types.ObjectId }) | null,
@@ -70,6 +73,7 @@ export function priceCartLine(
   const options: PricedLineOption[] = []
   let version: 'stadium' | 'authentic' | null = null
   let addOn: 'shorts' | 'track' | null = null
+  const addOns: JerseyAddOn[] = [...new Set([...(line.addOn ? [line.addOn] : []), ...(line.addOns ?? [])])]
   const personalisation = [line.nameNumber?.name?.trim(), line.nameNumber?.number?.trim()].filter(Boolean).join(' ')
 
   const badges: PricedLineBadge[] = []
@@ -87,7 +91,7 @@ export function priceCartLine(
   }
 
   if (product.type === 'shoe') {
-    if (line.version || line.addOn || personalisation) return fail('OPTION_UNAVAILABLE', 'Shoes have no jersey options.')
+    if (line.version || addOns.length || personalisation) return fail('OPTION_UNAVAILABLE', 'Shoes have no jersey options.')
   } else {
     const c = normalizeCustomization(product.customization)
     // Default version: Stadium when offered, else Authentic when offered, else none
@@ -98,11 +102,11 @@ export function priceCartLine(
       if (!c.authenticVersion.enabled) return fail('OPTION_UNAVAILABLE', 'The Authentic version is not offered for this jersey.')
       options.push({ code: 'authentic_version', label: 'Authentic', price: c.authenticVersion.price })
     }
-    if (line.addOn) {
-      const option = c[line.addOn]
-      if (!option.enabled) return fail('OPTION_UNAVAILABLE', `${line.addOn === 'shorts' ? 'Shorts are' : 'Track is'} not offered for this jersey.`)
-      addOn = line.addOn
-      options.push({ code: line.addOn, label: line.addOn === 'shorts' ? 'Shorts' : 'Track', price: option.price })
+    for (const code of addOns) {
+      const option = c[code]
+      if (!option.enabled) return fail('OPTION_UNAVAILABLE', `${code === 'shorts' ? 'Shorts are' : 'Track is'} not offered for this jersey.`)
+      addOn ??= code
+      options.push({ code, label: code === 'shorts' ? 'Shorts' : 'Track', price: option.price })
     }
     if (personalisation) {
       if (!c.nameNumber.enabled) return fail('OPTION_UNAVAILABLE', 'Name & number printing is not offered for this jersey.')
@@ -118,6 +122,7 @@ export function priceCartLine(
     quantity: line.quantity,
     version,
     addOn,
+    addOns,
     unitPrice: product.price,
     options,
     badges,

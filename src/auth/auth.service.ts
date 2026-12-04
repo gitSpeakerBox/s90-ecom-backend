@@ -5,6 +5,8 @@ import { ADMIN_ROLES, AUTH_LIMITS, ROLE_PERMISSIONS, type AdminPermission, type 
 import { AppError } from '../utils/AppError.js'
 import { duplicateKeyFields, isDuplicateKeyError } from '../utils/mongoErrors.js'
 import { hashPassword, verifyAgainstDummy, verifyPassword } from './password.js'
+import { claimOrdersByEmail } from '../services/account.service.js'
+import { logger } from '../utils/logger.js'
 
 /** Account rules: registration, credential checks, roles and permissions. */
 
@@ -57,8 +59,9 @@ export function toCurrentUser(user: UserDocument): CurrentUserResponse {
 export async function registerCustomer(input: RegisterRequest): Promise<UserDocument> {
   if (await User.exists({ email: input.email })) throw authErrors.emailTaken()
   const passwordHash = await hashPassword(input.password)
+  let user: UserDocument
   try {
-    return await User.create({
+    user = await User.create({
       firstName: input.firstName,
       ...(input.lastName ? { lastName: input.lastName } : {}),
       email: input.email,
@@ -75,6 +78,18 @@ export async function registerCustomer(input: RegisterRequest): Promise<UserDocu
       throw fields.some((f) => f.startsWith('phone')) ? authErrors.phoneTaken() : authErrors.emailTaken()
     }
     throw err
+  }
+  // Orders already placed for this email (e.g. Admin Manual Orders) become the new account's.
+  await linkOrdersQuietly(user)
+  return user
+}
+
+/** Links unclaimed orders for the user's email; a failure never blocks sign-up or sign-in (orders still match by email). */
+async function linkOrdersQuietly(user: UserDocument): Promise<void> {
+  try {
+    await claimOrdersByEmail(user)
+  } catch (err) {
+    logger.warn('Could not link orders to the customer account', { userId: String(user._id), error: err instanceof Error ? err.message : String(err) })
   }
 }
 
@@ -123,5 +138,6 @@ export async function verifyCredentials(email: string, password: string, scope: 
   )
   user.lastLoginAt = now
   user.failedLoginAttempts = 0
+  if (scope === 'customer') await linkOrdersQuietly(user)
   return user
 }

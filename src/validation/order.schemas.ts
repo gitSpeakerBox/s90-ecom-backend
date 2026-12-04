@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { CURRENCY_CODES, DISCOUNT_TYPES, JERSEY_ADD_ONS, JERSEY_VERSIONS,LIMITS, ORDER_STATUSES, PAYMENT_METHODS, PAYMENT_STATUSES } from '../types/enums.js'
+import { DISCOUNT_TYPES, JERSEY_ADD_ONS, JERSEY_VERSIONS,LIMITS, ORDER_STATUSES, PAYMENT_METHODS, PAYMENT_STATUSES } from '../types/enums.js'
 import { addressInputSchema } from './account.schemas.js'
 import { ALWAYS_REFINE, NOT_EMPTY, emailSchema, moneySchema, objectIdSchema, paginationQuerySchema, partialUpdate, phoneInputSchema } from './common.schemas.js'
 
@@ -42,11 +42,28 @@ export const createOrderSchema = z.object({
   items: z.array(orderLineInputSchema).min(1, 'the cart is empty').max(LIMITS.orderItemsMax),
   couponCode: z.string().trim().toUpperCase().max(40).optional(),
   paymentMethod: z.enum(['card', 'apple_pay'] as const),
-  displayCurrency: z.enum(CURRENCY_CODES).optional(),
+  displayCurrency: z.string().trim().toUpperCase().regex(/^[A-Z]{3}$/).optional(),
 })
 
-/** POST /admin/orders — Admin › Orders › Manual Order (cash on delivery allowed). */
-export const createManualOrderSchema = createOrderSchema.extend({
+/**
+ * A Manual Order line: like a checkout line, but Shorts and Track can both be
+ * chosen (`addOns`). Still no prices — the server prices every option.
+ */
+export const manualOrderLineInputSchema = orderLineInputSchema
+  .extend({ addOns: z.array(z.enum(JERSEY_ADD_ONS)).max(JERSEY_ADD_ONS.length).default([]) })
+  .refine((l) => new Set(l.addOns).size === l.addOns.length, { path: ['addOns'], message: 'an add-on was selected twice' })
+  .refine((l) => !(l.addOn && l.addOns.length), { path: ['addOn'], message: 'send either addOn or addOns' })
+
+/**
+ * POST /admin/orders — Admin › Orders › Manual Order. Cash on delivery and
+ * Link Payment are allowed here (not at checkout). The customer's phone is the
+ * shipping address phone.
+ */
+export const createManualOrderSchema = z.strictObject({
+  contact: z.strictObject({ email: emailSchema }),
+  shippingAddress: shippingAddressInputSchema.extend({ region: z.string().trim().min(1).max(80) }).strict(),
+  items: z.array(manualOrderLineInputSchema).min(1, 'add at least one product').max(LIMITS.orderItemsMax),
+  couponCode: z.string().trim().toUpperCase().max(40).optional(),
   paymentMethod: z.enum(PAYMENT_METHODS),
   notes: z.string().trim().max(1000).optional(),
 })

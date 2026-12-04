@@ -167,12 +167,21 @@ export type OrderStatus = (typeof ORDER_STATUSES)[number]
 export const PAYMENT_STATUSES = ['pending', 'paid', 'failed', 'refunded', 'cancelled'] as const
 export type PaymentStatus = (typeof PAYMENT_STATUSES)[number]
 
-/** Payment methods offered today (checkout card/Apple Pay, Admin manual orders also COD). */
-export const PAYMENT_METHODS = ['card', 'apple_pay', 'cash_on_delivery'] as const
+/**
+ * Payment methods: checkout card / Apple Pay; Admin manual orders also cash on
+ * delivery and `payment_link` (a link sent to the customer to pay online).
+ */
+export const PAYMENT_METHODS = ['card', 'apple_pay', 'cash_on_delivery', 'payment_link'] as const
 export type PaymentMethod = (typeof PAYMENT_METHODS)[number]
 
 export const ORDER_SOURCES = ['storefront', 'admin_manual'] as const
 export type OrderSource = (typeof ORDER_SOURCES)[number]
+
+/** State of an order's payment link (the order's `paymentStatus` says whether it was paid). */
+export const PAYMENT_LINK_STATUSES = ['active', 'paid', 'expired', 'cancelled'] as const
+export type PaymentLinkStatus = (typeof PAYMENT_LINK_STATUSES)[number]
+/** How long a generated payment link stays usable. */
+export const PAYMENT_LINK_TTL_DAYS = 7
 
 /** Lifecycle of a payment attempt with a provider (Payment model; no gateway integrated yet). */
 export const PAYMENT_TRANSACTION_STATUSES = ['initiated', 'pending', 'succeeded', 'failed', 'refunded', 'cancelled'] as const

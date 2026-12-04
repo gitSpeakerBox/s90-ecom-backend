@@ -3,6 +3,7 @@ import { createAdminAuthRouter, type AuthDeps } from '../auth.routes.js'
 import { createAdminBadgesRouter } from './badges.routes.js'
 import { createAdminBannersRouter } from './banners.routes.js'
 import { createAdminCategoriesRouter } from './categories.routes.js'
+import { createAdminOrdersRouter, type OrderAdminDeps } from './orders.routes.js'
 import { createAdminSettingsRouter } from '../settings.routes.js'
 import { createAdminProductsRouter, type ProductAdminDeps } from './products.routes.js'
 import { createAdminUsersRouter } from './users.routes.js'
@@ -16,7 +17,7 @@ import { createAdminUsersRouter } from './users.routes.js'
  * routers add their permission checks, e.g.:
  *   router.use('/products', auth.requirePermission('products:read'), productsRouter)
  */
-export function createAdminRouter(deps: AuthDeps & ProductAdminDeps): Router {
+export function createAdminRouter(deps: AuthDeps & ProductAdminDeps & OrderAdminDeps): Router {
   const router = Router()
   router.use('/auth', createAdminAuthRouter(deps))
 
@@ -28,6 +29,7 @@ export function createAdminRouter(deps: AuthDeps & ProductAdminDeps): Router {
   router.use('/banners', createAdminBannersRouter(deps))
   router.use('/settings', createAdminSettingsRouter(deps.auth))
   router.use('/users', createAdminUsersRouter(deps.auth))
+  router.use('/orders', createAdminOrdersRouter(deps))
 
   return router
 }

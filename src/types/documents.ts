@@ -12,6 +12,7 @@ import type {
   JerseySizeType,
   OrderOptionCode,
   OrderSource,
+  PaymentLinkStatus,
   OrderStatus,
   PaymentMethod,
   PaymentStatus,
@@ -319,7 +320,7 @@ export interface OrderDoc extends Timestamps {
   total: number
   currency: BaseCurrency
   /** Currency the customer was browsing in, with the rate used for display (informational). */
-  displayCurrency?: CurrencyCode
+  displayCurrency?: string
   exchangeRate?: number
   status: OrderStatus
   statusHistory: OrderStatusChangeDoc[]
@@ -328,6 +329,17 @@ export interface OrderDoc extends Timestamps {
   shippingAddress: OrderAddressDoc
   source: OrderSource
   notes?: string
+  /** Set when the payment method is `payment_link`: the link sent to the customer. */
+  paymentLink?: OrderPaymentLinkDoc
+}
+
+export interface OrderPaymentLinkDoc {
+  /** Random, unguessable reference in the link (unique). */
+  token: string
+  url: string
+  status: PaymentLinkStatus
+  createdAt: Date
+  expiresAt: Date
 }
 
 /* ───────────── Payment (future-ready; no gateway integrated) ───────────── */

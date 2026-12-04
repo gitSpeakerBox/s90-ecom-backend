@@ -7,17 +7,18 @@ import type {
   OrderItemBadgeDoc,
   OrderItemDoc,
   OrderItemOptionDoc,
+  OrderPaymentLinkDoc,
   OrderStatusChangeDoc,
 } from '../types/documents.js'
 import {
   BADGE_TYPES,
   BASE_CURRENCY,
-  CURRENCY_CODES,
   LIMITS,
   ORDER_NUMBER_PATTERN,
   ORDER_OPTION_CODES,
   ORDER_SOURCES,
   ORDER_STATUSES,
+  PAYMENT_LINK_STATUSES,
   PAYMENT_METHODS,
   PAYMENT_STATUSES,
   PRODUCT_TYPES,
@@ -117,6 +118,17 @@ const discountSchema = new Schema<OrderDiscountDoc>(
   { _id: false }
 )
 
+const paymentLinkSchema = new Schema<OrderPaymentLinkDoc>(
+  {
+    token: { type: String, required: true, match: [/^[A-Za-z0-9_-]{32,64}$/, 'must be a random URL-safe token'] },
+    url: { type: String, required: true, trim: true, maxlength: 500, match: [/^https?:\/\//, 'must be an http(s) URL'] },
+    status: { type: String, required: true, enum: PAYMENT_LINK_STATUSES, default: 'active' },
+    createdAt: { type: Date, required: true, default: () => new Date() },
+    expiresAt: { type: Date, required: true },
+  },
+  { _id: false }
+)
+
 export const orderSchema = new Schema<OrderDoc>(
   {
     orderNumber: { type: String, required: true, trim: true, immutable: true, match: [ORDER_NUMBER_PATTERN, 'must look like S90-100001'] },
@@ -136,7 +148,8 @@ export const orderSchema = new Schema<OrderDoc>(
     // Only QAR is allowed (single-value enum). Not `immutable`: with a default and strict 'throw',
     // Mongoose 9 then rejects every save of a loaded document.
     currency: { type: String, required: true, enum: [BASE_CURRENCY], default: BASE_CURRENCY },
-    displayCurrency: { type: String, enum: CURRENCY_CODES },
+    // Any ISO 4217 code: admins can configure countries with new currencies (Admin › Settings).
+    displayCurrency: { type: String, uppercase: true, match: /^[A-Z]{3}$/ },
     exchangeRate: { type: Number, min: 0 },
     status: { type: String, required: true, enum: ORDER_STATUSES, default: 'processing' },
     statusHistory: { type: [statusChangeSchema], default: [] },
@@ -145,6 +158,7 @@ export const orderSchema = new Schema<OrderDoc>(
     shippingAddress: { type: addressSnapshotSchema, required: true },
     source: { type: String, required: true, enum: ORDER_SOURCES, default: 'storefront' },
     notes: { type: String, trim: true, maxlength: 1000 },
+    paymentLink: { type: paymentLinkSchema },
   },
   baseSchemaOptions
 )
@@ -171,6 +185,9 @@ orderSchema.pre('validate', function () {
   const last = o.statusHistory.at(-1)
   if (!last) o.statusHistory.push({ status: o.status, changedAt: new Date() })
   else if (last.status !== o.status) o.invalidate('status', 'must match the latest statusHistory entry')
+  // A payment link belongs to link-payment orders only, and a link can be "paid" only when the order is.
+  if (o.paymentLink && o.paymentMethod !== 'payment_link') o.invalidate('paymentLink', 'only orders paid by link have a payment link')
+  if (o.paymentLink?.status === 'paid' && o.paymentStatus !== 'paid') o.invalidate('paymentLink.status', 'a link is paid only when the order is paid')
   if (o.status === 'delivered' && o.paymentStatus === 'pending' && o.paymentMethod !== 'cash_on_delivery') {
     o.invalidate('paymentStatus', 'a delivered order cannot still be awaiting an online payment')
   }
@@ -183,6 +200,7 @@ orderSchema.index({ status: 1, createdAt: -1 }, { name: 'status_newest' })
 orderSchema.index({ paymentStatus: 1, createdAt: -1 }, { name: 'payment_status_newest' })
 orderSchema.index({ createdAt: -1 }, { name: 'newest' })
 orderSchema.index({ 'items.productId': 1 }, { name: 'product_sales' })
+orderSchema.index({ 'paymentLink.token': 1 }, { unique: true, name: 'payment_link_token_unique', partialFilterExpression: { 'paymentLink.token': { $type: 'string' } } })
 
 orderSchema.plugin(toJSONPlugin)
 

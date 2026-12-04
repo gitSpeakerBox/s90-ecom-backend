@@ -8,6 +8,7 @@ import { createAdminRouter } from './admin/index.js'
 import { createAuthRouter } from './auth.routes.js'
 import { createBannersRouter, createCategoriesRouter, createCheckoutRouter } from './catalog.routes.js'
 import { createHealthRouter } from './health.routes.js'
+import { createPaymentsRouter } from './payments.routes.js'
 import { createProductsRouter } from './products.routes.js'
 import { createSettingsRouter } from './settings.routes.js'
 import { createCloudinaryStorage, unconfiguredStorage } from '../services/imageStorage.js'
@@ -25,6 +26,8 @@ export function createApiRouter(config: AppConfig): Router {
     // Images go to Cloudinary when it is configured; otherwise image endpoints answer 503.
     storage: config.cloudinary ? createCloudinaryStorage(config.cloudinary) : unconfiguredStorage,
     storageConfigured: config.cloudinary !== null,
+    // Payment links open the storefront's payment page.
+    paymentLinkBaseUrl: config.frontendOrigins[0] ?? 'http://localhost:5173',
   }
 
   const router = Router()
@@ -35,6 +38,7 @@ export function createApiRouter(config: AppConfig): Router {
   router.use('/banners', createBannersRouter())
   router.use('/settings', createSettingsRouter())
   router.use('/checkout', createCheckoutRouter())
+  router.use('/payments', createPaymentsRouter())
   router.use('/account', createAccountRouter(deps.auth))
   router.use('/admin', createAdminRouter(deps))
   return router

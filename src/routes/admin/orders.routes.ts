@@ -1,0 +1,46 @@
+import { Router } from 'express'
+import { authOf, type AuthMiddleware } from '../../middleware/auth.js'
+import { createManualOrder, getAdminOrder, listAdminOrders, updateAdminOrderStatus } from '../../services/order.service.js'
+import { createManualOrderSchema, updateOrderStatusSchema } from '../../validation/order.schemas.js'
+import { param } from './products.routes.js'
+
+export interface OrderAdminDeps {
+  auth: AuthMiddleware
+  /** Storefront origin that payment links point to (first FRONTEND_URL). */
+  paymentLinkBaseUrl: string
+}
+
+/**
+ * /api/admin/orders — Admin › Orders (behind the admin session + CSRF checks).
+ * Reading needs `orders:read`; creating a Manual Order and changing an order's
+ * status need `orders:write`.
+ * Manual orders are priced on the server from MongoDB (see order.service.ts).
+ */
+export function createAdminOrdersRouter({ auth, paymentLinkBaseUrl }: OrderAdminDeps): Router {
+  const router = Router()
+  router.use((_req, res, next) => {
+    res.setHeader('Cache-Control', 'no-store')
+    next()
+  })
+
+  router.get('/', auth.requirePermission('orders:read'), async (_req, res) => {
+    res.json({ data: await listAdminOrders() })
+  })
+
+  router.get('/:orderNumber', auth.requirePermission('orders:read'), async (req, res) => {
+    res.json({ data: await getAdminOrder(param(req, 'orderNumber')) })
+  })
+
+  router.post('/', auth.requirePermission('orders:write'), async (req, res) => {
+    const input = createManualOrderSchema.parse(req.body)
+    const order = await createManualOrder(input, { adminId: authOf(req).user._id, paymentLinkBaseUrl })
+    res.status(201).json({ data: order })
+  })
+
+  router.patch('/:orderNumber/status', auth.requirePermission('orders:write'), async (req, res) => {
+    const input = updateOrderStatusSchema.strict().parse(req.body)
+    res.json({ data: await updateAdminOrderStatus(param(req, 'orderNumber'), input, authOf(req).user._id) })
+  })
+
+  return router
+}

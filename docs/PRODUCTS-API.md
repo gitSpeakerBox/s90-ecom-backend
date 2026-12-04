@@ -318,28 +318,43 @@ Normal badges and sponsor badges share the one `badges` collection (`type: norma
 
 A hero banner only accepts hero placements, and a sub banner only accepts sub placements (`400` otherwise).
 
-## Settings: shipping charges
+## Settings: delivery countries, currencies and shipping charges
 
-These are stored in the existing `settings` collection under key `shipping`, managed in Admin › Settings › Shipping & Delivery.
+Stored in the existing `settings` collection under key `shipping` and managed in Admin › Settings › Shipping & Delivery. Each delivery country has its own saved configuration: name, flag, currency (code, symbol, rate from QAR, decimals), shipping charge, delivery days and active status. The storefront's country / currency selector, prices, cart, checkout shipping and delivery estimate all come from it; there is no hardcoded country list.
 
 | Method & path | Access | Notes |
 |---|---|---|
+| `GET /api/settings/shipping/countries` | public | `{ configured, countries: [{ code, name: { en, ar }, flag, dialCode?, currency: { code, symbol, exchangeRate, decimals } }] }`: **active** countries only, without charges. Until the setting is first saved (`configured: false`) these are the store's original countries (QA, IN, SA, OM, AE). |
 | `GET /api/settings/:key` | public | `{ key, value, updatedAt }`. `value` is `null` until an admin saves the setting. |
-| `GET /api/admin/settings/shipping` | `dashboard:read` | Every delivery country with its currency, charge and `deliveryDays`. The initial charges are shown while nothing is saved (`saved: false`); example delivery days are shown until they are saved (`deliveryDaysSaved: false`). |
+| `GET /api/admin/settings/shipping` | `dashboard:read` | Every country (active and hidden) with its full configuration, plus `currencies` (known currencies used to pre-fill the form). The initial countries and charges are shown while nothing is saved (`saved: false`); example delivery days until they are saved (`deliveryDaysSaved: false`). |
+| `POST /api/admin/settings/shipping/countries` | `settings:write` | Adds a country (body below). `409 COUNTRY_EXISTS` if the code is already listed. |
+| `PATCH /api/admin/settings/shipping/countries/:code` | `settings:write` | Replaces a country's configuration (same body without `countryCode`; the code is fixed). `404` if not listed. |
+| `DELETE /api/admin/settings/shipping/countries/:code` | `settings:write` | Removes the country. Its customers are moved to the default country on their next visit. |
 | `GET /api/admin/settings/:key` | `dashboard:read` | The stored setting. |
-| `PUT /api/admin/settings/:key` | `settings:write` (admin role only) | Body `{ "value": … }`, validated against the key's schema. |
+| `PUT /api/admin/settings/:key` | `settings:write` (admin role only) | Body `{ "value": … }`, validated against the key's schema (used for the free-shipping quantity). |
 
-**Shipping value:**
+Add / edit body:
 
 ```json
-{ "rates": [ { "countryCode": "QA", "currency": "QAR", "fee": 40, "deliveryDays": { "min": 3, "max": 5 } },
-             { "countryCode": "IN", "currency": "INR", "fee": 30, "deliveryDays": { "min": 4, "max": 7 } } ],
-  "freeShippingMinQuantity": 3 }
+{ "countryCode": "KW", "name": { "en": "Kuwait", "ar": "الكويت" }, "dialCode": "+965",
+  "currency": "KWD", "currencySymbol": "KD", "exchangeRate": 0.0844, "currencyDecimals": 3,
+  "fee": 2.5, "deliveryDays": { "min": 3, "max": 6 }, "isActive": true }
 ```
 
-- **Countries:** QA/QAR, IN/INR, SA/SAR, OM/OMR, AE/AED. A charge must be in its own country's currency and must be a non-negative number with up to 2 decimals.
-- **Delivery days:** `deliveryDays: { min, max }`, whole numbers from 1 to 60 with `min ≤ max`. Shown to customers (product page, checkout, order confirmation) for the customer's delivery country; nothing is shown for a country without saved delivery days. Optional in the API so charges saved earlier stay valid; the Admin form always sends it.
-- **Free shipping (quantity rule):** with 1–2 units in the whole cart (all lines added up), the delivery country's charge applies. From `freeShippingMinQuantity` units (default 3) shipping is free. The former QAR subtotal threshold is no longer used.
+All answers of the add / edit / delete endpoints are the updated admin view (same as `GET /api/admin/settings/shipping`). The first add / edit / delete on a store that never saved the setting saves the initial countries with it.
+
+**Validation (server):**
+
+- `countryCode`: 2-letter ISO code, unique in the list. The flag is derived from it (`flag-icons` code).
+- `name.en` required (≤ 60); `name.ar` optional, Arabic characters only.
+- `currency`: 3-letter ISO 4217 code (any currency, not only the known ones). `currencySymbol` 1–8 characters. `exchangeRate` > 0 = units of the currency per **1 QAR** (catalog prices are in QAR); QAR must be `1`. `currencyDecimals` 0–3.
+- Countries sharing a currency must use the same rate, symbol and decimals (`409 CURRENCY_CONFLICT`), so one currency never has two prices.
+- `fee`: non-negative, up to 2 decimals, in the country's own currency. `deliveryDays: { min, max }`, whole numbers from 1 to 60 with `min ≤ max`.
+- At least one country must stay active (`409 LAST_ACTIVE_COUNTRY`).
+- Hidden countries (`isActive: false`) stay saved but are not offered on the storefront and cannot be shipped to (`SHIPPING_UNAVAILABLE`).
+- Rates saved before countries were configurable (`{ countryCode, currency, fee, deliveryDays }`) stay valid: name, dial code, symbol, rate and decimals are filled in for QA, IN, SA, OM and AE.
+
+**Free shipping (quantity rule):** with 1–2 units in the whole cart (all lines added up), the delivery country's charge applies. From `freeShippingMinQuantity` units (default 3) shipping is free.
 
 ## Cart pricing: `POST /api/checkout/quote`
 
@@ -360,6 +375,33 @@ Each line returns either:
 The response also includes `subtotal`. The storefront cart re-prices its lines with this endpoint, and an order API must use the same pricing (`priceCartLine` in `services/pricing.service.ts`).
 
 ---
+
+## Manual orders and payment links (Admin › Orders)
+
+| Method | Path | Permission | Notes |
+| --- | --- | --- | --- |
+| `GET` | `/api/admin/orders` | `orders:read` | Newest first (up to 500), including `paymentStatus` and `paymentLink` (`url`, `status`, `createdAt`, `expiresAt`). |
+| `GET` | `/api/admin/orders/:orderNumber` | `orders:read` | One order. |
+| `POST` | `/api/admin/orders` | `orders:write` | Creates a Manual Order. Admin session + CSRF header. |
+| `GET` | `/api/payments/links/:token` | public | What the customer's payment page (`/pay/:token`) shows: order number, items and amounts only — no address, email or phone. |
+
+`POST /api/admin/orders` body (strict — unknown fields such as a `price` are refused with 400):
+
+```json
+{
+  "contact": { "email": "customer@example.com" },
+  "shippingAddress": { "fullName": "…", "phone": { "dialCode": "+974", "number": "55123456" }, "countryCode": "QA", "region": "Doha", "city": "Doha", "street": "…", "postalCode": "12345" },
+  "items": [{ "productId": "…", "size": "M", "quantity": 2, "version": "authentic", "addOns": ["shorts", "track"], "badgeIds": ["…"] }],
+  "couponCode": "OPTIONAL",
+  "paymentMethod": "cash_on_delivery | card | apple_pay | payment_link",
+  "notes": "optional"
+}
+```
+
+- Every amount is computed on the server from MongoDB: product price, Authentic, Shorts and Track (only when enabled on the product), badges (assigned to the jersey, active, with an image), shipping from the saved Shipping & Delivery charge for the country (converted to QAR, free from the saved quantity) and the coupon (Coupon collection). A refused line answers 422 with `details.index`; a refused coupon answers 422 `COUPON_INVALID` with `details.field: "couponCode"`; no saved shipping charge answers 422 `SHIPPING_UNAVAILABLE`.
+- Orders are saved with `source: "admin_manual"`, `paymentStatus: "pending"` and every option and badge snapshot with its price.
+- `payment_link`: a random 192-bit token creates `paymentLink.url` = `<first FRONTEND_URL>/pay/<token>`, valid for 7 days, and a `Payment` record (`provider: "payment_link"`, `status: "pending"`). **No payment gateway is integrated yet**: generating or opening a link never marks the order paid. When a gateway is added, its verified confirmation should set the Payment to `succeeded`, the order to `paymentStatus: "paid"` and the link to `paid`.
+- New index: `payment_link_token_unique` on `orders` — run `npm run db:indexes` after deploying.
 
 ## Transactions
 

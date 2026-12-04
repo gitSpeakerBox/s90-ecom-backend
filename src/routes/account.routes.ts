@@ -11,7 +11,7 @@ const noStore: RequestHandler = (_req, res, next) => {
 /**
  * /api/account — the signed-in customer's own data. Every route requires a
  * storefront session (blocked accounts are refused and signed out) and reads
- * the user ID from that session only.
+ * the user (ID and email) from that session only.
  */
 export function createAccountRouter(auth: AuthMiddleware): Router {
   const router = Router()
@@ -19,12 +19,12 @@ export function createAccountRouter(auth: AuthMiddleware): Router {
 
   router.get('/orders', async (req, res) => {
     const { page, limit } = accountOrderListQuerySchema.parse(req.query)
-    res.json(await listCustomerOrders(authOf(req).user._id, page, limit))
+    res.json(await listCustomerOrders(authOf(req).user, page, limit))
   })
 
   router.get('/orders/:orderNumber', async (req, res) => {
     const orderNumber = typeof req.params.orderNumber === 'string' ? req.params.orderNumber : ''
-    res.json({ data: await getCustomerOrder(authOf(req).user._id, orderNumber) })
+    res.json({ data: await getCustomerOrder(authOf(req).user, orderNumber) })
   })
 
   return router
