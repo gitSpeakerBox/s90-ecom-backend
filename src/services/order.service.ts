@@ -9,10 +9,11 @@ import { Payment } from '../models/payment.model.js'
 import { Product } from '../models/product.model.js'
 import { User } from '../models/user.model.js'
 import type { CouponDoc, OrderDoc, OrderItemDoc, ProductDoc } from '../types/documents.js'
-import type { CreateManualOrderRequest, UpdateOrderStatusRequest } from '../types/dto/requests.js'
-import { BASE_CURRENCY, ORDER_NUMBER_PATTERN, PAYMENT_LINK_TTL_DAYS } from '../types/enums.js'
+import type { CreateManualOrderRequest, OrderLineInput, UpdateOrderPaymentRequest, UpdateOrderStatusRequest } from '../types/dto/requests.js'
+import { BASE_CURRENCY, ORDER_NUMBER_PATTERN, PAYMENT_LINK_TTL_DAYS, type JerseyAddOn } from '../types/enums.js'
 import { AppError } from '../utils/AppError.js'
 import { roundMoney } from '../utils/money.js'
+import { redeemOrderCoupon, releaseOrderCoupon } from './couponRedemption.service.js'
 import { priceCartLine, type LeanBadge } from './pricing.service.js'
 import { getSetting } from './setting.service.js'
 import { FREE_SHIPPING_MIN_QUANTITY } from '../validation/setting.schemas.js'
@@ -33,7 +34,7 @@ import { FREE_SHIPPING_MIN_QUANTITY } from '../validation/setting.schemas.js'
  */
 
 type LeanProduct = ProductDoc & { _id: Types.ObjectId }
-type LeanOrder = OrderDoc & { _id: Types.ObjectId }
+export type LeanOrder = OrderDoc & { _id: Types.ObjectId }
 
 /** Admin view of an order: the stored order with string IDs (the link token stays server-side). */
 export type AdminOrderResponse = Omit<OrderDoc, 'userId' | 'items' | 'paymentLink' | 'statusHistory' | 'createdAt' | 'updatedAt'> & {
@@ -71,7 +72,7 @@ function effectiveLinkStatus(link: NonNullable<OrderDoc['paymentLink']>): string
  * Shipping for the delivery country from the saved Admin › Settings › Shipping
  * & Delivery charges — the same rule as the checkout quote (shippingFor) — in QAR.
  */
-async function shippingInBase(countryCode: string, totalQuantity: number): Promise<number> {
+export async function shippingInBase(countryCode: string, totalQuantity: number): Promise<number> {
   const { value } = await getSetting('shipping')
   const rate = value?.rates.find((r) => r.countryCode === countryCode && r.isActive)
   if (!rate) throw new AppError(422, 'SHIPPING_UNAVAILABLE', 'Shipping to this country is not available. Enable it in Settings › Shipping & Delivery.')
@@ -112,18 +113,24 @@ function newPaymentLink(baseUrl: string, now: Date): NonNullable<OrderDoc['payme
   }
 }
 
-/* ───────────── Manual order ───────────── */
+/* ───────────── Order lines ───────────── */
 
-export interface ManualOrderOptions {
-  /** Admin who placed the order (recorded in the status history). */
-  adminId: Types.ObjectId
-  /** Storefront origin the payment link points to. */
-  paymentLinkBaseUrl: string
+type OrderLine = OrderLineInput & { addOns?: JerseyAddOn[] }
+
+export interface PricedOrderItems {
+  items: OrderItemDoc[]
+  /** Category IDs of each item's product (same order as `items`), for coupon eligibility. */
+  categoryIds: string[][]
 }
 
-export async function createManualOrder(input: CreateManualOrderRequest, options: ManualOrderOptions): Promise<AdminOrderResponse> {
-  const productIds = [...new Set(input.items.map((i) => i.productId))].map((id) => new Types.ObjectId(id))
-  const badgeIds = [...new Set(input.items.flatMap((i) => i.badgeIds))].map((id) => new Types.ObjectId(id))
+/**
+ * Prices order lines from MongoDB (products, options and badges) into order
+ * item snapshots. `strict` (orders): any unavailable choice rejects the whole
+ * order. Otherwise (checkout coupon list) unavailable lines are left out.
+ */
+export async function priceOrderItems(lines: readonly OrderLine[], { strict = true }: { strict?: boolean } = {}): Promise<PricedOrderItems> {
+  const productIds = [...new Set(lines.map((i) => i.productId))].map((id) => new Types.ObjectId(id))
+  const badgeIds = [...new Set(lines.flatMap((i) => i.badgeIds ?? []))].map((id) => new Types.ObjectId(id))
   const [products, badges] = await Promise.all([
     Product.find({ _id: { $in: productIds } }).lean<LeanProduct[]>(),
     badgeIds.length ? Badge.find({ _id: { $in: badgeIds } }).lean<LeanBadge[]>() : Promise.resolve([] as LeanBadge[]),
@@ -131,14 +138,17 @@ export async function createManualOrder(input: CreateManualOrderRequest, options
   const productsById = new Map(products.map((p) => [String(p._id), p]))
   const badgesById = new Map(badges.map((b) => [String(b._id), b]))
 
-  // Price every line from the database; any unavailable choice rejects the whole order.
-  const items: OrderItemDoc[] = input.items.map((line, index) => {
+  const result: PricedOrderItems = { items: [], categoryIds: [] }
+  lines.forEach((line, index) => {
     const product = productsById.get(line.productId) ?? null
-    const quote = priceCartLine(product, line, badgesById)
-    if (!quote.ok) throw new AppError(422, quote.code, `Product ${index + 1}: ${quote.message}`, { index, code: quote.code })
+    const quote = priceCartLine(product, { ...line, badgeIds: line.badgeIds ?? [] }, badgesById)
+    if (!quote.ok) {
+      if (strict) throw new AppError(422, quote.code, `Product ${index + 1}: ${quote.message}`, { index, code: quote.code })
+      return
+    }
     const p = product as LeanProduct
     const variant = p.variants.find((v) => v.size === quote.size)
-    return {
+    result.items.push({
       productId: p._id,
       productType: p.type,
       sku: p.sku,
@@ -151,8 +161,23 @@ export async function createManualOrder(input: CreateManualOrderRequest, options
       options: quote.options,
       badges: quote.badges.map((b) => ({ badgeId: new Types.ObjectId(b.id), type: b.type, name: b.name, price: b.price })),
       lineTotal: quote.lineTotal,
-    }
+    })
+    result.categoryIds.push((p.categoryIds ?? []).map(String))
   })
+  return result
+}
+
+/* ───────────── Manual order ───────────── */
+
+export interface ManualOrderOptions {
+  /** Admin who placed the order (recorded in the status history). */
+  adminId: Types.ObjectId
+  /** Storefront origin the payment link points to. */
+  paymentLinkBaseUrl: string
+}
+
+export async function createManualOrder(input: CreateManualOrderRequest, options: ManualOrderOptions): Promise<AdminOrderResponse> {
+  const { items } = await priceOrderItems(input.items)
 
   const subtotal = roundMoney(items.reduce((s, i) => s + i.lineTotal, 0))
   const units = items.reduce((s, i) => s + i.quantity, 0)
@@ -244,7 +269,40 @@ export async function updateAdminOrderStatus(orderNumber: string, input: UpdateO
   order.status = input.status
   order.statusHistory.push({ status: input.status, changedAt: new Date(), changedBy: adminId, ...(input.note ? { note: input.note } : {}) })
   await order.save()
+  // A cancelled order does not use up its coupon.
+  if (input.status === 'cancelled') await releaseOrderCoupon(order._id, 'order_cancelled')
   return toAdminOrder(order.toObject() as unknown as LeanOrder)
+}
+
+/**
+ * Admin › Orders › payment outcome of a pending payment: "paid" (payment
+ * received) redeems the order's coupon for its customer; "failed" /
+ * "cancelled" release it. This is the payment confirmation step until a
+ * payment provider is integrated — its verified confirmation will call the
+ * same coupon functions.
+ */
+export async function updateAdminOrderPayment(orderNumber: string, input: UpdateOrderPaymentRequest, _adminId: Types.ObjectId): Promise<AdminOrderResponse> {
+  const normalized = orderNumber.trim().toUpperCase()
+  const order = ORDER_NUMBER_PATTERN.test(normalized) ? await Order.findOne({ orderNumber: normalized }) : null
+  if (!order) throw new AppError(404, 'ORDER_NOT_FOUND', 'Order not found.')
+  if (order.paymentStatus === input.paymentStatus) return toAdminOrder(order.toObject() as unknown as LeanOrder)
+  if (order.paymentStatus !== 'pending') throw new AppError(409, 'PAYMENT_ALREADY_SETTLED', `This order's payment is already ${order.paymentStatus}.`)
+  if (order.status === 'cancelled') throw new AppError(409, 'ORDER_CANCELLED', 'A cancelled order cannot change its payment.')
+  // Only a pending payment changes (atomic: two confirmations cannot both apply).
+  const updated = await Order.findOneAndUpdate(
+    { _id: order._id, paymentStatus: 'pending', status: { $ne: 'cancelled' } },
+    {
+      $set: {
+        paymentStatus: input.paymentStatus,
+        ...(order.paymentLink ? { 'paymentLink.status': input.paymentStatus === 'paid' ? 'paid' : 'cancelled' } : {}),
+      },
+    },
+    { returnDocument: 'after', runValidators: true }
+  ).lean<LeanOrder>()
+  if (!updated) throw new AppError(409, 'PAYMENT_ALREADY_SETTLED', "This order's payment was just updated. Reload and try again.")
+  if (input.paymentStatus === 'paid') await redeemOrderCoupon(updated._id)
+  else await releaseOrderCoupon(updated._id, input.paymentStatus === 'failed' ? 'payment_failed' : 'payment_cancelled')
+  return toAdminOrder(updated)
 }
 
 /* ───────────── Public payment page ───────────── */

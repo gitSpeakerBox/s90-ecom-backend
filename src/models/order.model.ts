@@ -114,6 +114,8 @@ const discountSchema = new Schema<OrderDiscountDoc>(
   {
     amount: { ...moneyField(true), default: 0 },
     couponCode: { type: String, trim: true, uppercase: true, maxlength: 40 },
+    couponId: { type: Schema.Types.ObjectId, ref: 'Coupon' },
+    couponName: { type: localizedTextSchema },
   },
   { _id: false }
 )

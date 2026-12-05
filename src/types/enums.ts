@@ -197,6 +197,22 @@ export const ORDER_NUMBER_PATTERN = /^S90-\d{6,}$/
 export const DISCOUNT_TYPES = ['percentage', 'fixed'] as const
 export type DiscountType = (typeof DISCOUNT_TYPES)[number]
 
+/** Smallest minimum eligible order amount (QAR) of a flat-discount coupon promotion (also the Admin form's default). */
+export const FLAT_COUPON_MIN_ORDER = 200
+
+/**
+ * A customer's use of a coupon promotion (CouponRedemption):
+ * reserved = held by an order awaiting payment; redeemed = the order was paid
+ * (the coupon is used up for that customer); released = the order was
+ * cancelled, its payment failed, or it was not paid in time (the coupon can be used again).
+ */
+export const COUPON_REDEMPTION_STATUSES = ['reserved', 'redeemed', 'released'] as const
+export type CouponRedemptionStatus = (typeof COUPON_REDEMPTION_STATUSES)[number]
+/** How long an unpaid checkout order keeps its coupon reserved before it is released again. */
+export const COUPON_HOLD_MINUTES = 60
+export const COUPON_RELEASE_REASONS = ['order_cancelled', 'payment_failed', 'payment_cancelled', 'payment_timeout'] as const
+export type CouponReleaseReason = (typeof COUPON_RELEASE_REASONS)[number]
+
 /** Keys of the Setting collection (one document per key; value shapes in validation/setting.schemas.ts). */
 export const SETTING_KEYS = ['shipping', 'currency', 'jersey_options', 'countries'] as const
 export type SettingKey = (typeof SETTING_KEYS)[number]

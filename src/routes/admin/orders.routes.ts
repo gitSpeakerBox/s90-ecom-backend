@@ -1,7 +1,7 @@
 import { Router } from 'express'
 import { authOf, type AuthMiddleware } from '../../middleware/auth.js'
-import { createManualOrder, getAdminOrder, listAdminOrders, updateAdminOrderStatus } from '../../services/order.service.js'
-import { createManualOrderSchema, updateOrderStatusSchema } from '../../validation/order.schemas.js'
+import { createManualOrder, getAdminOrder, listAdminOrders, updateAdminOrderPayment, updateAdminOrderStatus } from '../../services/order.service.js'
+import { createManualOrderSchema, updateOrderPaymentSchema, updateOrderStatusSchema } from '../../validation/order.schemas.js'
 import { param } from './products.routes.js'
 
 export interface OrderAdminDeps {
@@ -40,6 +40,12 @@ export function createAdminOrdersRouter({ auth, paymentLinkBaseUrl }: OrderAdmin
   router.patch('/:orderNumber/status', auth.requirePermission('orders:write'), async (req, res) => {
     const input = updateOrderStatusSchema.strict().parse(req.body)
     res.json({ data: await updateAdminOrderStatus(param(req, 'orderNumber'), input, authOf(req).user._id) })
+  })
+
+  // Payment outcome of a pending payment (paid / failed / cancelled); redeems or releases the order's coupon.
+  router.patch('/:orderNumber/payment', auth.requirePermission('orders:write'), async (req, res) => {
+    const input = updateOrderPaymentSchema.parse(req.body)
+    res.json({ data: await updateAdminOrderPayment(param(req, 'orderNumber'), input, authOf(req).user._id) })
   })
 
   return router

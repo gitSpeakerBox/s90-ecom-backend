@@ -10,6 +10,7 @@ export { Wishlist, wishlistSchema, type WishlistDocument } from './wishlist.mode
 export { Order, orderSchema, type OrderDocument } from './order.model.js'
 export { Payment, paymentSchema, type PaymentDocument } from './payment.model.js'
 export { Coupon, couponSchema, type CouponDocument } from './coupon.model.js'
+export { CouponRedemption, couponRedemptionSchema, type CouponRedemptionDocument } from './couponRedemption.model.js'
 export { Setting, settingSchema, type SettingDocument } from './setting.model.js'
 export { Counter, counterSchema, nextSequence, nextOrderNumber, formatOrderNumber } from './counter.model.js'
 
@@ -19,6 +20,7 @@ import { Banner } from './banner.model.js'
 import { Category } from './category.model.js'
 import { Counter } from './counter.model.js'
 import { Coupon } from './coupon.model.js'
+import { CouponRedemption } from './couponRedemption.model.js'
 import { Order } from './order.model.js'
 import { Payment } from './payment.model.js'
 import { Product } from './product.model.js'
@@ -27,4 +29,4 @@ import { Setting } from './setting.model.js'
 import { User } from './user.model.js'
 import { Wishlist } from './wishlist.model.js'
 
-export const ALL_MODELS = [Product, Category, Badge, Banner, User, Session, Address, Wishlist, Order, Payment, Coupon, Setting, Counter] as const
+export const ALL_MODELS = [Product, Category, Badge, Banner, User, Session, Address, Wishlist, Order, Payment, Coupon, CouponRedemption, Setting, Counter] as const

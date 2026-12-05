@@ -7,6 +7,8 @@ import type {
   BannerKind,
   BannerPlacement,
   BaseCurrency,
+  CouponReleaseReason,
+  CouponRedemptionStatus,
   CurrencyCode,
   DiscountType,
   JerseySizeType,
@@ -306,6 +308,9 @@ export interface OrderStatusChangeDoc {
 export interface OrderDiscountDoc {
   amount: number
   couponCode?: string
+  /** Coupon promotion applied at checkout (Admin › Coupons), with its name at order time. */
+  couponId?: Types.ObjectId
+  couponName?: LocalizedText
 }
 
 export interface OrderDoc extends Timestamps {
@@ -361,14 +366,31 @@ export interface PaymentDoc extends Timestamps {
 
 /* ───────────── Coupon ───────────── */
 
+/**
+ * A coupon is a discount code (`code`, applied to manual orders) and/or a
+ * promotion shown on the storefront (Admin › Coupons: `name`, `productType`,
+ * optional `categoryId`, `image`). Coupons created before Admin › Coupons
+ * existed have a code and no promotion fields.
+ */
 export interface CouponDoc extends Timestamps {
-  /** Upper-cased; unique. */
-  code: string
+  /** Upper-cased; unique when present. */
+  code?: string
+  /** Promotion name shown to customers (English / Arabic). */
+  name?: LocalizedText
+  /** Promotion: product types it applies to — jerseys, shoes or both. */
+  productTypes?: ProductType[]
+  /** Earlier single product type (coupons saved before `productTypes`); moved to `productTypes` on the next save. */
+  productType?: ProductType
+  /** Promotion: a category of its (single) product type; null = the whole product type(s). */
+  categoryId?: Types.ObjectId | null
+  /** Promotion banner image (Cloudinary). */
+  image?: ImageAsset
   description?: string
   discountType: DiscountType
   /** Percentage (1–100) or fixed QAR amount. */
   value: number
-  minSubtotal?: number
+  /** Minimum eligible order amount (QAR); null / unset = no minimum. Flat promotions need at least QAR 200. */
+  minSubtotal?: number | null
   /** Cap for percentage discounts (QAR). */
   maxDiscount?: number
   startsAt?: Date
@@ -385,6 +407,24 @@ export interface SettingDoc<V = unknown> extends Timestamps {
   key: SettingKey
   value: V
   description?: string
+}
+
+/* ───────────── Coupon redemption (one coupon use per customer) ───────────── */
+
+export interface CouponRedemptionDoc extends Timestamps {
+  couponId: Types.ObjectId
+  userId: Types.ObjectId
+  orderId: Types.ObjectId
+  orderNumber: string
+  /** Discount the order received (QAR), calculated on the server from the saved coupon. */
+  discountAmount: number
+  status: CouponRedemptionStatus
+  /** True while reserved or redeemed: a customer has at most one such record per coupon (unique index). */
+  holdsCoupon: boolean
+  reservedAt: Date
+  redeemedAt?: Date
+  releasedAt?: Date
+  releaseReason?: CouponReleaseReason
 }
 
 /* ───────────── Counter (atomic sequences, e.g. order numbers) ───────────── */

@@ -318,6 +318,48 @@ Normal badges and sponsor badges share the one `badges` collection (`type: norma
 
 A hero banner only accepts hero placements, and a sub banner only accepts sub placements (`400` otherwise).
 
+## Coupons (Admin › Coupons)
+
+A coupon can be a storefront promotion, a discount code, or both:
+
+- **Promotion:** English and Arabic `name`, `productTypes`, an optional `categoryId` and an optional checkout `code`. No image is needed; an `image` saved with an older promotion stays on its record.
+  - `productTypes` is `["jersey"]`, `["shoe"]` or `["jersey","shoe"]` for both.
+  - A category is allowed only with a single product type. Without one, the coupon applies to the whole product type(s).
+  - Active promotions are announced in the green scrolling bar between the top bar and the navigation on every storefront page as "NAME — 20% OFF" (name in the site language and the discount; flat amounts in the customer's currency), and offered at checkout. There are no coupon banners on the Jerseys / Shoes pages or the listings any more.
+- **Discount code:** coupons created before Admin › Coupons existed have only a `code`. Manual orders and the checkout code field still apply them; the announcement bar does not show them.
+
+Discount fields:
+- `discountType` is `percentage` or `fixed`.
+- `value` is the discount: a percentage above 0 and up to 100, or a fixed amount in QAR.
+- `minSubtotal` is the minimum eligible order amount in QAR, stored separately from `value`.
+  - For a percentage it is optional; `null` means any order.
+  - For a flat discount it is required, must be at least **QAR 200** (the Admin form's default), and the discount cannot exceed it.
+- The storefront converts amounts to the customer's currency.
+
+Promotions saved with the earlier single `productType` field are read as a one-item `productTypes` list, and converted to `productTypes` when they are next saved. A flat promotion saved before the minimum existed can still be activated or deactivated; the QAR 200 rule applies when its discount is next changed.
+
+| Method & path | Access | Notes |
+|---|---|---|
+| `GET /api/coupons/active?productType=&categoryId=` | public | Active promotions inside their validity window; without a query, all of them (the storefront's green coupon announcement bar uses this and refreshes it every minute and when the tab is shown again). A coupon for both types is included for either type. With `categoryId`, returns only that category's coupons plus the whole-type ones. Coupons of an inactive category are left out. Response fields: `id`, `name`, `productTypes`, `category`, `discountType`, `value`, `minSubtotal`, `code` (null when none), `image` (`{ url }` of an image saved with an older promotion, else null). Limits, usage counts and Cloudinary IDs are never sent. `Cache-Control: no-cache`. |
+| `GET /api/admin/coupons?q=&productType=&active=` | `dashboard:read` | Every coupon, active and inactive, newest first. `q` searches the names and the code. |
+| `GET /api/admin/coupons/:id` | `dashboard:read` | One coupon, with its `category`. |
+| `POST /api/admin/coupons` | `coupons:write` | JSON `{ name: { en, ar }, code?, productTypes, categoryId?, discountType, value, minSubtotal?, isActive? }`. No image is needed (the Admin form no longer has one). Multipart with the fields as JSON in `data` and an optional `image` file is still accepted; the image is uploaded only after the data passes validation. |
+| `PATCH /api/admin/coupons/:id` | `coupons:write` | Partial update, as JSON (an image saved earlier is kept untouched) or multipart with a new `image` (the old one is then deleted after the save). `categoryId: null`, `minSubtotal: null` and `code: null` clear those fields. |
+| `DELETE /api/admin/coupons/:id` | `coupons:write` | Deletes the coupon, then its Cloudinary image if it has one. Orders keep the code they were placed with. |
+
+Validation errors return `400`:
+- no product type, or the same type listed twice
+- a category that doesn't exist, is of another type, or is set when both types are selected
+- a promotion without an image
+- a percentage of 0 or less, or above 100
+- a flat discount without a minimum, with a minimum below QAR 200, or with a discount above its minimum
+- more than 2 decimals
+- an Arabic name with no Arabic letters
+
+After deploying, run `npm run db:indexes`:
+- `code_unique` now covers only coupons that have a code.
+- `promotion_types_active`, which replaces `promotion_active`, serves the storefront query.
+
 ## Settings: delivery countries, currencies and shipping charges
 
 Stored in the existing `settings` collection under key `shipping` and managed in Admin › Settings › Shipping & Delivery. Each delivery country has its own saved configuration: name, flag, currency (code, symbol, rate from QAR, decimals), shipping charge, delivery days and active status. The storefront's country / currency selector, prices, cart, checkout shipping and delivery estimate all come from it; there is no hardcoded country list.
@@ -375,6 +417,58 @@ Each line returns either:
 The response also includes `subtotal`. The storefront cart re-prices its lines with this endpoint, and an order API must use the same pricing (`priceCartLine` in `services/pricing.service.ts`).
 
 ---
+
+## Checkout coupons and storefront orders
+
+The checkout's Order Summary offers the active coupon promotions (Admin › Coupons). The server does all the coupon maths, using the saved coupon and the prices stored in MongoDB. Discounts or prices sent by a browser are refused.
+
+| Method | Path | Access | Notes |
+| --- | --- | --- | --- |
+| `POST` | `/api/checkout/coupons` | guest or customer (CSRF when signed in) | Body `{ items }` (the cart's choices, like `/checkout/quote`). Returns each active promotion with `status`, `eligibleSubtotal`, `discount` and `shortfall`. Coupons the signed-in customer has already used are left out. Optional `code`: a coupon applied by typing it is included too (`viaCode: true`), so its discount follows the cart. |
+| `POST` | `/api/checkout/coupons/apply` | guest or customer (CSRF when signed in) | Body `{ items, code }`. Checks a typed coupon code (case and surrounding spaces ignored) against this cart and returns the coupon with its `discount`, or an error below. The checkout's "Enter coupon code" field uses it. |
+| `POST` | `/api/checkout/orders` | guest or customer (CSRF when signed in) | Places the order (strict body: `contact`, `shippingAddress`, `items`, optional `couponId` **or** `couponCode` (one coupon per order; both → 400), `paymentMethod: card \| apple_pay`, optional `displayCurrency`). Returns `{ orderNumber, subtotal, discount { amount, couponId, couponName }, shippingFee, total, currency, paymentStatus: "pending" }`. The saved order also keeps `discount.couponCode` when the coupon has a code. |
+| `PATCH` | `/api/admin/orders/:orderNumber/payment` | `orders:write` | `{ paymentStatus: "paid" \| "failed" \| "cancelled" }` for a pending payment. "Paid" redeems the order's coupon; the others release it. This is how payments are confirmed until a payment gateway is integrated (Admin › Orders › order › Record payment). |
+
+Coupon `status` values:
+- `available`
+- `below_minimum` (with `shortfall`)
+- `no_eligible_items`
+- `pending_order` (held by this customer's unpaid order)
+- `sign_in_required` (guests)
+- `fully_used` (global `usageLimit` reached)
+
+**Eligibility and discount:**
+- Only cart lines of the coupon's product types count, and only its category's lines when it has one.
+- Their subtotal, before shipping, must reach `minSubtotal`.
+- A percentage applies to those lines only (capped by `maxDiscount` if set).
+- A flat amount applies once the minimum is reached and never exceeds those lines.
+- Shipping is added after the discount.
+
+**One coupon per order, one use per customer.** Using a coupon needs a signed-in customer; a guest gets 401 `COUPON_SIGN_IN_REQUIRED`. Each use is a `couponredemptions` record: `couponId`, `userId`, `orderId`, `orderNumber`, `discountAmount`, `status`, `reservedAt` / `redeemedAt` / `releasedAt`, and `releaseReason`.
+
+| Status | When | Coupon |
+| --- | --- | --- |
+| `reserved` | Written in the same transaction as the order | Held while the order is unpaid |
+| `redeemed` | When the payment is confirmed | Used up; `Coupon.usedCount` + 1 |
+| `released` | Order cancelled, payment failed or cancelled, or unpaid after `COUPON_HOLD_MINUTES` (60) | Usable again |
+
+The unique partial index `coupon_customer_unique` (`couponId` + `userId` where `holdsCoupon: true`) makes simultaneous attempts fail atomically.
+
+**Coupon codes.** Admin › Coupons › "Coupon Code (optional)" gives a promotion a code (letters, numbers, `-` or `_`, 3–40 characters, stored upper-case, unique; 409 `DUPLICATE_KEY` when another coupon has it). A promotion without a code is offered in the dropdown only. Older code-only coupons (no name or image) can be applied by code and count every product. The dropdown, the code field and the order all use the same checks.
+
+Errors carry `details.field: "couponId"`, or `"couponCode"` for a typed code. Each `message` is the customer-facing English text:
+
+| Status | Code | Meaning |
+| --- | --- | --- |
+| 404 | `COUPON_NOT_FOUND` | No coupon has this code ("Invalid coupon code. Please check and try again.") |
+| 422 | `COUPON_UNAVAILABLE` | The coded coupon is inactive, expired, not started or fully used ("This coupon is no longer available.") |
+| 401 | `COUPON_SIGN_IN_REQUIRED` | A guest sent a real code |
+| 422 | `COUPON_INVALID` | `couponId` unknown, inactive, expired or fully used |
+| 422 | `COUPON_NOT_ELIGIBLE` | Includes `reason`, `shortfall` and `eligibleSubtotal` |
+| 409 | `COUPON_ALREADY_USED` | This customer already used the coupon |
+| 409 | `COUPON_PENDING_ORDER` | An unpaid order of this customer holds the coupon |
+
+Run `npm run db:indexes` after deploying. The server also creates the redemption indexes on its first coupon order.
 
 ## Manual orders and payment links (Admin › Orders)
 

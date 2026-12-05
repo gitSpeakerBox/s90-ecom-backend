@@ -1,5 +1,8 @@
 import type { z } from 'zod'
 import type {
+  activeCouponQuerySchema,
+  checkoutCouponsSchema,
+  adminCouponListQuerySchema,
   adminProductListQuerySchema,
   adminUpdateUserSchema,
   bannerListQuerySchema,
@@ -24,6 +27,7 @@ import type {
   updateBannerSchema,
   updateCategorySchema,
   updateCouponSchema,
+  updateOrderPaymentSchema,
   updateOrderStatusSchema,
   updateProductSchema,
   variantAvailabilitySchema,
@@ -74,10 +78,14 @@ export type WishlistItemRequest = z.infer<typeof wishlistItemSchema>
 // Orders, checkout, coupons, settings
 export type OrderLineInput = z.infer<typeof orderLineInputSchema>
 export type CreateOrderRequest = z.infer<typeof createOrderSchema>
+export type CheckoutCouponsRequest = z.infer<typeof checkoutCouponsSchema>
+export type UpdateOrderPaymentRequest = z.infer<typeof updateOrderPaymentSchema>
 export type CreateManualOrderRequest = z.infer<typeof createManualOrderSchema>
 export type QuoteRequest = z.infer<typeof quoteSchema>
 export type UpdateOrderStatusRequest = z.infer<typeof updateOrderStatusSchema>
 export type OrderListQuery = z.infer<typeof orderListQuerySchema>
 export type CreateCouponRequest = z.infer<typeof createCouponSchema>
 export type UpdateCouponRequest = z.infer<typeof updateCouponSchema>
+export type AdminCouponListQuery = z.infer<typeof adminCouponListQuerySchema>
+export type ActiveCouponQuery = z.infer<typeof activeCouponQuerySchema>
 export type UpdateSettingRequest = z.infer<typeof updateSettingSchema>

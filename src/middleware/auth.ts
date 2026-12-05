@@ -35,6 +35,12 @@ export function authOf(req: Request): AuthContext {
 export interface AuthMiddleware {
   /** Loads the session from its cookie; re-checks the account (exists, active, admin role) on every request. */
   requireSession(scope: SessionScope): RequestHandler
+  /**
+   * Routes open to guests and signed-in customers (checkout): loads the session
+   * like `requireSession` when there is a valid one (and then checks the CSRF
+   * header); without one the request continues as a guest. Blocked accounts are still refused.
+   */
+  optionalSession(scope: SessionScope): RequestHandler
   /** For POST/PUT/PATCH/DELETE behind `requireSession`: the X-CSRF-Token header must match the session. */
   requireCsrf: RequestHandler
   /** Admin routes: every listed permission must be granted by the user's stored roles. */
@@ -106,5 +112,23 @@ export function createAuthMiddleware(cookies: SessionCookies): AuthMiddleware {
       next()
     }
 
-  return { requireSession, requireCsrf, requirePermission, csrfMatches }
+  const optionalSession = (scope: SessionScope): RequestHandler => {
+    const load = requireSession(scope)
+    return async function optionalSessionHandler(req: Request, res: Response, next: NextFunction): Promise<void> {
+      try {
+        await new Promise<void>((resolve, reject) => {
+          Promise.resolve(load(req, res, (err?: unknown) => (err ? reject(err) : resolve()))).catch(reject)
+        })
+      } catch (err) {
+        if (err instanceof AppError && err.code === 'UNAUTHENTICATED') {
+          req.auth = undefined
+          return next()
+        }
+        throw err
+      }
+      requireCsrf(req, res, next)
+    }
+  }
+
+  return { requireSession, optionalSession, requireCsrf, requirePermission, csrfMatches }
 }

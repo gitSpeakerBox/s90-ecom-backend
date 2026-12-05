@@ -1,10 +1,13 @@
 import { Router } from 'express'
 import { listStorefrontBanners } from '../services/banner.service.js'
 import { listStorefrontCategories } from '../services/category.service.js'
+import { listActiveCoupons } from '../services/coupon.service.js'
 import { quoteCart } from '../services/pricing.service.js'
 import { shippingFor } from '../services/setting.service.js'
 import { bannerListQuerySchema, categoryListQuerySchema } from '../validation/catalog.schemas.js'
-import { quoteSchema } from '../validation/order.schemas.js'
+import { activeCouponQuerySchema, applyCouponCodeSchema, checkoutCouponsSchema, createOrderSchema, quoteSchema } from '../validation/order.schemas.js'
+import type { AuthMiddleware } from '../middleware/auth.js'
+import { applyCouponCode, listCheckoutCoupons, placeCheckoutOrder } from '../services/checkout.service.js'
 
 /** GET /api/categories — active categories for menus and collection pages (`?type=jersey|shoe`, `?menu=true`). */
 export function createCategoriesRouter(): Router {
@@ -22,7 +25,7 @@ export function createCategoriesRouter(): Router {
  * the saved shipping settings, in that country's currency (`shipping`), or
  * `{ ok: false, code: 'SHIPPING_UNAVAILABLE' }` when the country has no charge configured.
  */
-export function createCheckoutRouter(): Router {
+export function createCheckoutRouter(auth: AuthMiddleware): Router {
   const router = Router()
   router.post('/quote', async (req, res) => {
     const { items, countryCode } = quoteSchema.pick({ items: true, countryCode: true }).strict().parse(req.body)
@@ -32,6 +35,38 @@ export function createCheckoutRouter(): Router {
     const shipping = countryCode ? await shippingFor(countryCode, totalQuantity) : null
     res.set('Cache-Control', 'no-store').json({ data: { ...quote, shipping } })
   })
+
+  /**
+   * POST /api/checkout/coupons — the Order Summary's coupon list for this cart
+   * (body: the cart's choices, no prices): each active coupon with its status,
+   * eligible amount and discount calculated here. Coupons the signed-in
+   * customer has used are left out; guests see them as "sign in to use".
+   */
+  router.post('/coupons', auth.optionalSession('customer'), async (req, res) => {
+    const input = checkoutCouponsSchema.parse(req.body)
+    res.set('Cache-Control', 'no-store').json({ data: await listCheckoutCoupons(input, req.auth?.user ?? null) })
+  })
+
+  /**
+   * POST /api/checkout/coupons/apply — checks a coupon code the customer typed
+   * (body: `code` + the cart's choices). Answers the coupon with its discount,
+   * or 404 COUPON_NOT_FOUND / 422 COUPON_UNAVAILABLE / 422 COUPON_NOT_ELIGIBLE /
+   * 409 COUPON_ALREADY_USED / 409 COUPON_PENDING_ORDER / 401 COUPON_SIGN_IN_REQUIRED.
+   */
+  router.post('/coupons/apply', auth.optionalSession('customer'), async (req, res) => {
+    const input = applyCouponCodeSchema.parse(req.body)
+    res.set('Cache-Control', 'no-store').json({ data: await applyCouponCode(input, req.auth?.user ?? null) })
+  })
+
+  /**
+   * POST /api/checkout/orders — places the order (guest or signed in). Prices,
+   * shipping and the coupon's discount are calculated here; the order is saved
+   * awaiting payment, and its coupon reserved until the payment is confirmed.
+   */
+  router.post('/orders', auth.optionalSession('customer'), async (req, res) => {
+    const input = createOrderSchema.parse(req.body)
+    res.set('Cache-Control', 'no-store').status(201).json({ data: await placeCheckoutOrder(input, req.auth?.user ?? null) })
+  })
   return router
 }
 
@@ -40,6 +75,21 @@ export function createBannersRouter(): Router {
   const router = Router()
   router.get('/', async (req, res) => {
     res.json({ data: await listStorefrontBanners(bannerListQuerySchema.parse(req.query)) })
+  })
+  return router
+}
+
+/**
+ * GET /api/coupons/active — active coupon promotions for the storefront
+ * (no query = all of them, for the announcement bar; `?productType=jersey|shoe`,
+ * `?categoryId=` adds that category's coupons to the whole-type ones). Only the
+ * promotion is sent: name, category, value, minimum, code and any older image.
+ * Revalidated on every request so Admin changes show at once.
+ */
+export function createCouponsRouter(): Router {
+  const router = Router()
+  router.get('/active', async (req, res) => {
+    res.set('Cache-Control', 'no-cache').json({ data: await listActiveCoupons(activeCouponQuerySchema.parse(req.query)) })
   })
   return router
 }
