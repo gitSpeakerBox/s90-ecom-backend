@@ -63,6 +63,10 @@ const schema = z
     CLOUDINARY_API_SECRET: optional(z.string()),
     /** Root folder for uploads in the Cloudinary media library. */
     CLOUDINARY_FOLDER: optional(z.string().trim().regex(/^[\w-]+(\/[\w-]+)*$/, 'must be a folder path like s90sport')),
+    /** Firebase project whose ID tokens are accepted for Google / phone sign-in (public value, not a secret). Unset: those sign-ins answer 503. */
+    FIREBASE_PROJECT_ID: optional(z.string().trim().regex(/^[a-z0-9-]{4,40}$/, 'must be a Firebase project ID like s90-sport')),
+    /** Development only: host:port of the Firebase Auth emulator (its tokens are unsigned). Refused in production. */
+    FIREBASE_AUTH_EMULATOR_HOST: optional(z.string().trim().regex(/^[\w.-]+:\d{2,5}$/, 'must look like 127.0.0.1:9099')),
   })
 
 /** Rules that span several variables. Checked on the raw values so they are reported together with field errors. */
@@ -77,6 +81,8 @@ function crossFieldIssues(raw: NodeJS.ProcessEnv): string[] {
   if (cloudinary.some(set) && !cloudinary.every(set)) {
     issues.push('CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY and CLOUDINARY_API_SECRET must be set together (or not at all)')
   }
+  if (production && set('FIREBASE_AUTH_EMULATOR_HOST')) issues.push('FIREBASE_AUTH_EMULATOR_HOST cannot be set in production (emulator tokens are not signed)')
+  if (set('FIREBASE_AUTH_EMULATOR_HOST') && !set('FIREBASE_PROJECT_ID')) issues.push('FIREBASE_AUTH_EMULATOR_HOST requires FIREBASE_PROJECT_ID')
   return issues
 }
 
@@ -90,6 +96,8 @@ export interface AppConfig {
   trustProxy: number
   cookies: { sameSite: 'strict' | 'lax' | 'none'; secure: boolean }
   cloudinary: { cloudName: string; apiKey: string; apiSecret: string; folder: string } | null
+  /** Google / phone sign-in through Firebase; null when not configured. */
+  firebase: { projectId: string; emulatorHost: string | null } | null
 }
 
 export class ConfigError extends Error {
@@ -124,5 +132,6 @@ export function loadConfig(): AppConfig {
       env.CLOUDINARY_CLOUD_NAME && env.CLOUDINARY_API_KEY && env.CLOUDINARY_API_SECRET
         ? { cloudName: env.CLOUDINARY_CLOUD_NAME, apiKey: env.CLOUDINARY_API_KEY, apiSecret: env.CLOUDINARY_API_SECRET, folder: env.CLOUDINARY_FOLDER ?? 's90sport' }
         : null,
+    firebase: env.FIREBASE_PROJECT_ID ? { projectId: env.FIREBASE_PROJECT_ID, emulatorHost: env.FIREBASE_AUTH_EMULATOR_HOST ?? null } : null,
   }
 }

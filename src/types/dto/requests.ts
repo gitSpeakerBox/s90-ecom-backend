@@ -15,6 +15,7 @@ import type {
   createManualOrderSchema,
   createOrderSchema,
   createProductSchema,
+  firebaseSignInSchema,
   loginSchema,
   orderLineInputSchema,
   orderListQuerySchema,
@@ -68,6 +69,7 @@ export type BannerListQuery = z.infer<typeof bannerListQuerySchema>
 // Accounts
 export type RegisterRequest = z.infer<typeof registerSchema>
 export type LoginRequest = z.infer<typeof loginSchema>
+export type FirebaseSignInRequest = z.infer<typeof firebaseSignInSchema>
 export type UpdateProfileRequest = z.infer<typeof updateProfileSchema>
 export type AdminUpdateUserRequest = z.infer<typeof adminUpdateUserSchema>
 export type UserListQuery = z.infer<typeof userListQuerySchema>

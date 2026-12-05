@@ -1,6 +1,7 @@
 import { Router, type Request, type RequestHandler, type Response } from 'express'
-import { permissionsFor, registerCustomer, toCurrentUser, verifyCredentials } from '../auth/auth.service.js'
+import { permissionsFor, registerCustomer, signInWithFirebase, toCurrentUser, verifyCredentials } from '../auth/auth.service.js'
 import type { SessionCookies } from '../auth/cookies.js'
+import type { FirebaseVerifier } from '../auth/firebase.js'
 import { createSession, findSession, revokeSession, rotateSession, type IssuedSession } from '../auth/session.service.js'
 import { csrfTokenFor } from '../auth/tokens.js'
 import type { AuthMiddleware } from '../middleware/auth.js'
@@ -10,7 +11,7 @@ import type { UserDocument } from '../models/user.model.js'
 import type { AdminSessionResponse, AuthSessionResponse, DataResponse } from '../types/dto/responses.js'
 import type { SessionScope } from '../types/enums.js'
 import { AppError } from '../utils/AppError.js'
-import { loginSchema, registerSchema } from '../validation/account.schemas.js'
+import { firebaseSignInSchema, loginSchema, registerSchema } from '../validation/account.schemas.js'
 
 /**
  * Sign-in endpoints for the storefront (/api/auth) and the Admin
@@ -22,6 +23,8 @@ export interface AuthDeps {
   cookies: SessionCookies
   auth: AuthMiddleware
   limiters: AuthRateLimiters
+  /** Verifies Firebase ID tokens (Google / phone sign-in). */
+  firebase: FirebaseVerifier
 }
 
 const noStore: RequestHandler = (_req, res, next) => {
@@ -46,16 +49,18 @@ function payloadFor(scope: SessionScope, user: UserDocument, issued: IssuedSessi
   return scope === 'admin' ? adminPayload(user, issued) : sessionPayload(user, issued)
 }
 
+/** Starts a session and sets its cookie. A new token on every sign-in (no session fixation); the browser's previous session is ended. */
+async function issueSession(cookies: SessionCookies, scope: SessionScope, req: Request, res: Response, user: UserDocument): Promise<IssuedSession> {
+  const previous = cookies.read(req, scope)
+  if (previous) await revokeSession(previous, scope)
+  const issued = await createSession(user._id, scope, req)
+  cookies.set(res, scope, issued.token, issued.session.absoluteExpiresAt)
+  return issued
+}
+
 /** login / logout / me / refresh for one scope. */
 function sessionRoutes(router: Router, scope: SessionScope, { cookies, auth, limiters }: AuthDeps): void {
-  const issue = async (req: Request, res: Response, user: UserDocument): Promise<IssuedSession> => {
-    // A new token on every sign-in (no session fixation); the browser's previous session is ended.
-    const previous = cookies.read(req, scope)
-    if (previous) await revokeSession(previous, scope)
-    const issued = await createSession(user._id, scope, req)
-    cookies.set(res, scope, issued.token, issued.session.absoluteExpiresAt)
-    return issued
-  }
+  const issue = (req: Request, res: Response, user: UserDocument) => issueSession(cookies, scope, req, res, user)
 
   router.post('/login', ...(scope === 'admin' ? limiters.adminLogin : limiters.login), async (req, res) => {
     const input = loginSchema.parse(req.body)
@@ -101,11 +106,23 @@ export function createAuthRouter(deps: AuthDeps): Router {
     // Unknown fields (roles, status…) are stripped: public sign-up only ever creates customers.
     const input = registerSchema.parse(req.body)
     const user = await registerCustomer(input)
-    const previous = deps.cookies.read(req, 'customer')
-    if (previous) await revokeSession(previous, 'customer')
-    const issued = await createSession(user._id, 'customer', req)
-    deps.cookies.set(res, 'customer', issued.token, issued.session.absoluteExpiresAt)
+    const issued = await issueSession(deps.cookies, 'customer', req, res, user)
     res.status(201).json({ data: sessionPayload(user, issued) } satisfies DataResponse<AuthSessionResponse>)
+  })
+
+  /**
+   * Google / phone sign-in: exchanges a Firebase ID token (identity verified
+   * by Firebase) for the usual customer session cookie. 201 when a new
+   * account was created. Follow-up answers: 422 PROFILE_REQUIRED (send the
+   * name), 409 LINK_PASSWORD_REQUIRED (send the existing account's password),
+   * both with the same token.
+   */
+  router.post('/firebase', ...deps.limiters.firebase, async (req, res) => {
+    const input = firebaseSignInSchema.parse(req.body)
+    const identity = await deps.firebase.verify(input.idToken)
+    const { user, created } = await signInWithFirebase(identity, input)
+    const issued = await issueSession(deps.cookies, 'customer', req, res, user)
+    res.status(created ? 201 : 200).json({ data: sessionPayload(user, issued) } satisfies DataResponse<AuthSessionResponse>)
   })
 
   sessionRoutes(router, 'customer', deps)

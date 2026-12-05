@@ -40,6 +40,7 @@ Base URL (local): `http://localhost:4000`. All bodies are JSON (`Content-Type: a
   | Failed attempts per IP | 30 per 15 min | 15 per 15 min |
   | Registrations per IP | 10 per hour | — |
   | Refreshes per IP | 30 per minute | 30 per minute |
+  | Failed Google / phone exchanges per IP | 30 per 15 min | — |
 
   Exceeding a limit returns `429 TOO_MANY_REQUESTS` with `RateLimit` and `Retry-After` headers.
 
@@ -143,6 +144,59 @@ alive automatically, so the frontend only needs this after sensitive actions or 
 | `401` / `403` | As for `me`, plus `403 CSRF_TOKEN_INVALID` |
 | `409 SESSION_CHANGED` | Another tab refreshed at the same moment; call `me` again |
 
+### `POST /api/auth/firebase` — Google and phone (SMS code) sign-in
+
+Firebase only **proves the identity** in the browser (Google account, or a phone number confirmed with an SMS code).
+The browser sends the Firebase ID token once; the server verifies it with the Firebase Admin SDK and starts the same
+customer session as `login` (cookie, `csrfToken`, lifetimes). Firebase keeps no session of its own: the storefront uses
+in-memory persistence and signs out of Firebase immediately after reading the token. Staff/admin sessions are never
+created here.
+
+Configuration: `FIREBASE_PROJECT_ID` (public; no service-account key is needed to verify tokens). Unset → `503`.
+`FIREBASE_AUTH_EMULATOR_HOST` is for local testing with the Firebase Auth emulator only and is refused in production.
+
+Body:
+
+| Field | When |
+|---|---|
+| `idToken` | Always. Must be from this Firebase project, signed in with **Google** or **phone**, at most 10 minutes ago |
+| `dialCode` | Phone sign-in (e.g. `+974`): splits the verified number into dial code + number for a new account |
+| `firstName`, `lastName` | After `422 PROFILE_REQUIRED` (new phone account, or a Google account without a name) |
+| `password` | After `409 LINK_PASSWORD_REQUIRED` (see below) |
+
+Unknown fields (such as `roles`) are stripped. Follow-up requests resend the **same** `idToken`.
+
+How the customer is found:
+
+1. **Google:** the account already connected to this Google account ID (`providers[].providerUserId`), else the
+   account with the same email (Google must report the email as verified, otherwise `403 GOOGLE_EMAIL_UNVERIFIED`),
+   else a new customer with that email (`emailVerifiedAt` set, no password).
+2. **Phone:** the account with this number (`phone.e164`), else a new customer with the number (`phoneVerifiedAt` set,
+   no email or password; the name is required).
+3. **Linking needs proof of ownership.** If the matched account's email / phone was never verified (for example it was
+   typed in at registration), matching it proves nothing about who created that account, so the server answers
+   `409 LINK_PASSWORD_REQUIRED` and only links after that account's password is sent (wrong passwords count towards
+   the normal lockout). The account keeps its password; the email / phone is then marked verified, and the method is
+   added to `providers` so later sign-ins need no password.
+4. Accounts with a `staff` or `admin` role are refused (`403 SIGN_IN_METHOD_NOT_ALLOWED`): they sign in with email and
+   password only. Blocked accounts get `403 ACCOUNT_BLOCKED`.
+5. No duplicates: email, phone number and Google account ID are unique; simultaneous first sign-ins end in one account.
+
+| Status | Meaning |
+|---|---|
+| `200` / `201` | Signed in (`201`: new account); session cookie set; session payload |
+| `400 VALIDATION_ERROR` | Malformed body, or `dialCode` not matching the verified number |
+| `401 FIREBASE_TOKEN_INVALID` | Token invalid, expired, from another project or provider, or the sign-in is older than 10 minutes |
+| `401 LINK_PASSWORD_INVALID` | Wrong password for the account being linked |
+| `403 SIGN_IN_METHOD_NOT_ALLOWED` | Staff / admin account |
+| `403 GOOGLE_EMAIL_UNVERIFIED` | Google did not verify the email address |
+| `403 ACCOUNT_BLOCKED` | Blocked account |
+| `409 LINK_PASSWORD_REQUIRED` | `details.method`: `google` / `phone`. Resend with `password` |
+| `409 ACCOUNT_LINK_UNAVAILABLE` | The email belongs to an account already connected to another Google account, or the matched account has no password to confirm |
+| `422 PROFILE_REQUIRED` | Resend with `firstName` (and optionally `lastName`) |
+| `429 ACCOUNT_LOCKED` / `TOO_MANY_REQUESTS` | Lockout / rate limit |
+| `503 FIREBASE_NOT_CONFIGURED` | `FIREBASE_PROJECT_ID` not set |
+
 ## Customer account data
 
 Every `/api/account/*` route needs a storefront session. The customer is identified **only** by the session cookie:
@@ -170,7 +224,11 @@ Each order carries its number, status and status dates, payment method and statu
   customer request, including `me`) signs the user out and shows the blocked-account page (`/account-blocked`) on
   every route. The session is also re-checked when the tab becomes visible again and on navigation.
 - **Error messages:** API errors are shown with English and Arabic messages per error code (`auth.errors.api.*` in the locales).
-- **Not available yet:** phone OTP, Google sign-in and password reset remain disabled until approved and configured.
+- **Google and phone sign-in:** `src/user/services/firebaseAuth.ts` (Firebase Web SDK, loaded on demand, in-memory persistence,
+  invisible reCAPTCHA for SMS codes) and `authService.ts` (token exchange). Configuration: `VITE_FIREBASE_*` in
+  `.env.local` (see `.env.example`). When the server asks for a name or the existing account's password, the Login /
+  Sign Up page shows that step (`SignInFollowUp.tsx`); the token stays in memory only.
+- **Not available yet:** password reset remains disabled until approved and configured.
 
 ## Admin endpoints
 
@@ -237,6 +295,11 @@ Accounts from the `users` collection (the one registration and sign-in use). Adm
 | 403 | `ORIGIN_NOT_ALLOWED` | Request from a non-allowed origin |
 | 409 | `EMAIL_TAKEN`, `PHONE_TAKEN` | Registration conflict |
 | 409 | `SESSION_CHANGED` | Concurrent refresh |
+| 401 | `FIREBASE_TOKEN_INVALID`, `LINK_PASSWORD_INVALID` | Google / phone sign-in (see `POST /api/auth/firebase`) |
+| 403 | `SIGN_IN_METHOD_NOT_ALLOWED`, `GOOGLE_EMAIL_UNVERIFIED` | Google / phone sign-in |
+| 409 | `LINK_PASSWORD_REQUIRED`, `ACCOUNT_LINK_UNAVAILABLE` | Google / phone sign-in: linking an existing account |
+| 422 | `PROFILE_REQUIRED` | Google / phone sign-in: name needed for a new account |
+| 503 | `FIREBASE_NOT_CONFIGURED` | Google / phone sign-in not configured |
 | 429 | `TOO_MANY_REQUESTS`, `ACCOUNT_LOCKED` | Rate limit / lockout |
 
 ## Postman

@@ -36,6 +36,24 @@ export const loginSchema = z.object({
   password: z.string().min(1, 'is required').max(128),
 })
 
+/**
+ * Google / phone sign-in: the Firebase ID token, plus what a follow-up step may
+ * add (the dial code and name of a new phone account, or the password of an
+ * existing account to link). Unknown fields are stripped.
+ */
+export const firebaseSignInSchema = z.object({
+  idToken: z
+    .string({ error: 'is required' })
+    .trim()
+    .min(20, 'is not a valid ID token')
+    .max(8192, 'is not a valid ID token')
+    .regex(/^[\w-]+\.[\w-]+\.[\w-]*$/, 'is not a valid ID token'),
+  dialCode: z.string().trim().regex(/^\+\d{1,4}$/, 'must look like +974').optional(),
+  firstName: z.string().trim().min(1).max(80).optional(),
+  lastName: z.string().trim().max(80).optional(),
+  password: z.string().min(1).max(128).optional(),
+})
+
 export const updateProfileSchema = z
   .object({
     firstName: z.string().trim().min(1).max(80),

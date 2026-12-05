@@ -45,6 +45,8 @@ export interface AuthRateLimiters {
   adminLogin: RequestHandler[]
   register: RequestHandler
   refresh: RequestHandler
+  /** Google / phone sign-in (token exchange and its name / password follow-up steps). */
+  firebase: RequestHandler[]
 }
 
 /** New limiter instances (each app gets its own counters). */
@@ -67,5 +69,9 @@ export function createAuthRateLimiters(): AuthRateLimiters {
       message: 'Too many accounts created from this network. Please try again later.',
     }),
     refresh: limiter({ windowMs: MINUTE, limit: 30, key: ipKey, failuresOnly: false, message: 'Too many requests. Please slow down.' }),
+    // Failed exchanges only (invalid token, wrong password when linking): a success needs a fresh Firebase
+    // sign-in, which Firebase itself rate-limits, so customers sharing a network are never throttled.
+    // Wrong link passwords also count towards the account lockout.
+    firebase: [limiter({ windowMs: 15 * MINUTE, limit: 30, key: ipKey, failuresOnly: true, message: TOO_MANY_LOGINS })],
   }
 }

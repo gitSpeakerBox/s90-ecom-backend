@@ -1,5 +1,6 @@
 import { Router } from 'express'
 import { createSessionCookies } from '../auth/cookies.js'
+import { createFirebaseVerifier, unconfiguredFirebase } from '../auth/firebase.js'
 import type { AppConfig } from '../config/env.js'
 import { createAuthMiddleware } from '../middleware/auth.js'
 import { createAuthRateLimiters } from '../middleware/rateLimit.js'
@@ -23,6 +24,8 @@ export function createApiRouter(config: AppConfig): Router {
     cookies,
     auth: createAuthMiddleware(cookies),
     limiters: createAuthRateLimiters(),
+    // Google / phone sign-in when a Firebase project is configured; otherwise it answers 503.
+    firebase: config.firebase ? createFirebaseVerifier(config.firebase) : unconfiguredFirebase,
     // Images go to Cloudinary when it is configured; otherwise image endpoints answer 503.
     storage: config.cloudinary ? createCloudinaryStorage(config.cloudinary) : unconfiguredStorage,
     storageConfigured: config.cloudinary !== null,
