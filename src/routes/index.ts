@@ -7,6 +7,7 @@ import { createAuthRateLimiters } from '../middleware/rateLimit.js'
 import { createAccountRouter } from './account.routes.js'
 import { createAdminRouter } from './admin/index.js'
 import { createAuthRouter } from './auth.routes.js'
+import { createCartRouter } from './cart.routes.js'
 import { createBannersRouter, createCategoriesRouter, createCheckoutRouter, createCouponsRouter } from './catalog.routes.js'
 import { createHealthRouter } from './health.routes.js'
 import { createPaymentsRouter } from './payments.routes.js'
@@ -44,6 +45,7 @@ export function createApiRouter(config: AppConfig): Router {
   router.use('/checkout', createCheckoutRouter(deps.auth))
   router.use('/payments', createPaymentsRouter())
   router.use('/account', createAccountRouter(deps.auth))
+  router.use('/cart', createCartRouter(deps.auth))
   router.use('/admin', createAdminRouter(deps))
   return router
 }

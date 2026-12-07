@@ -11,7 +11,9 @@ import type {
   CouponRedemptionStatus,
   CurrencyCode,
   DiscountType,
+  JerseyAddOn,
   JerseySizeType,
+  JerseyVersion,
   OrderOptionCode,
   OrderSource,
   PaymentLinkStatus,
@@ -245,6 +247,39 @@ export interface WishlistItemDoc {
 export interface WishlistDoc extends Timestamps {
   userId: Types.ObjectId
   items: WishlistItemDoc[]
+}
+
+/* ───────────── Cart (one per signed-in customer) ───────────── */
+
+/** The customer's choices for a cart line (no prices: the server prices them at quote / checkout). */
+export interface CartSelectionDoc {
+  version?: JerseyVersion
+  addOn?: JerseyAddOn
+  nameNumber?: { name?: string; number?: string }
+  badgeIds?: Types.ObjectId[]
+}
+
+export interface CartLineDoc {
+  productSlug: string
+  productId?: Types.ObjectId
+  size: string
+  quantity: number
+  selection?: CartSelectionDoc
+  /** Option notes shown under the name; part of the line's identity with the slug and size. */
+  options: string[]
+  /** Last price shown for one item (display only; never used for an order). */
+  price: number
+  name?: string
+  image?: string
+  brandOrTeam?: string
+  addedAt: Date
+}
+
+export interface CartDoc extends Timestamps {
+  userId: Types.ObjectId
+  items: CartLineDoc[]
+  /** Write counter: every change must start from the latest cart (concurrent requests retry). */
+  rev: number
 }
 
 /* ───────────── Order (item data is a snapshot taken at purchase) ───────────── */
