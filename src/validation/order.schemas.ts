@@ -52,6 +52,7 @@ export const createOrderSchema = z.strictObject({
   /** …or typed by the customer (one coupon per order: not both). */
   couponCode: checkoutCouponCode.optional(),
   paymentMethod: z.enum(['card', 'apple_pay'] as const),
+  /** Accepted for older clients but NOT used: the order's display currency comes from the delivery country (Qatar: QAR). */
   displayCurrency: z.string().trim().toUpperCase().regex(/^[A-Z]{3}$/).optional(),
 }).refine((o) => !(o.couponId && o.couponCode), { path: ['couponCode'], message: 'one coupon per order: send couponId or couponCode' })
 
@@ -135,7 +136,7 @@ const couponFields = z.object({
   /** Jerseys, shoes or both. */
   productTypes: z
     .array(z.enum(PRODUCT_TYPES))
-    .min(1, 'choose Jerseys, Shoes or both')
+    .min(1, 'choose at least one product type (Jerseys, Shoes, Clothes)')
     .max(PRODUCT_TYPES.length)
     .refine((v) => new Set(v).size === v.length, 'lists a product type twice')
     .optional(),
@@ -189,7 +190,7 @@ function creationRules(input: unknown, ctx: z.RefinementCtx): void {
   const promotion = c.name !== undefined || c.productTypes !== undefined || Boolean(c.categoryId)
   if (!promotion && c.code === undefined) ctx.addIssue({ code: 'custom', path: ['name'], message: 'is required' })
   if (promotion && c.name === undefined) ctx.addIssue({ code: 'custom', path: ['name'], message: 'is required' })
-  if (promotion && c.productTypes === undefined) ctx.addIssue({ code: 'custom', path: ['productTypes'], message: 'choose Jerseys, Shoes or both' })
+  if (promotion && c.productTypes === undefined) ctx.addIssue({ code: 'custom', path: ['productTypes'], message: 'choose at least one product type (Jerseys, Shoes, Clothes)' })
 }
 
 export const createCouponSchema = couponFields

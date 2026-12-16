@@ -90,9 +90,12 @@ export function priceCartLine(
     }
   }
 
-  if (product.type === 'shoe') {
-    if (line.version || addOns.length || personalisation) return fail('OPTION_UNAVAILABLE', 'Shoes have no jersey options.')
-  } else {
+  if (product.type === 'shoe' || product.type === 'clothes') {
+    // Jersey-only options are rejected explicitly for every other product type.
+    if (line.version || addOns.length || personalisation) {
+      return fail('OPTION_UNAVAILABLE', product.type === 'shoe' ? 'Shoes have no jersey options.' : 'Clothes have no jersey options.')
+    }
+  } else if (product.type === 'jersey') {
     const c = normalizeCustomization(product.customization)
     // Default version: Stadium when offered, else Authentic when offered, else none
     // (a jersey without version options is sold at its product price).
@@ -112,6 +115,8 @@ export function priceCartLine(
       if (!c.nameNumber.enabled) return fail('OPTION_UNAVAILABLE', 'Name & number printing is not offered for this jersey.')
       options.push({ code: 'name_number', label: 'Name & number', value: personalisation, price: c.nameNumber.price })
     }
+  } else {
+    return fail('PRODUCT_UNAVAILABLE', 'This product type cannot be priced.')
   }
 
   const itemPrice = round(product.price + options.reduce((s, o) => s + o.price, 0) + badges.reduce((s, b) => s + b.price, 0))

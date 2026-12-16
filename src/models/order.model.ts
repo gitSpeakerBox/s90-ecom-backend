@@ -13,6 +13,7 @@ import type {
 import {
   BADGE_TYPES,
   BASE_CURRENCY,
+  COUPON_REDEMPTION_STATUSES,
   LIMITS,
   ORDER_NUMBER_PATTERN,
   ORDER_OPTION_CODES,
@@ -116,6 +117,7 @@ const discountSchema = new Schema<OrderDiscountDoc>(
     couponCode: { type: String, trim: true, uppercase: true, maxlength: 40 },
     couponId: { type: Schema.Types.ObjectId, ref: 'Coupon' },
     couponName: { type: localizedTextSchema },
+    couponStatus: { type: String, enum: COUPON_REDEMPTION_STATUSES },
   },
   { _id: false }
 )

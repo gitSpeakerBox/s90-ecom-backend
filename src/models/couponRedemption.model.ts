@@ -1,6 +1,6 @@
 import { model, Schema, type HydratedDocument, type Model } from 'mongoose'
 import type { CouponRedemptionDoc } from '../types/documents.js'
-import { COUPON_REDEMPTION_STATUSES, COUPON_RELEASE_REASONS, ORDER_NUMBER_PATTERN } from '../types/enums.js'
+import { COUPON_REDEMPTION_STATUSES, COUPON_RELEASE_REASONS, ORDER_NUMBER_PATTERN, ORDER_SOURCES } from '../types/enums.js'
 import { toJSONPlugin } from './plugins/toJSON.js'
 import { baseSchemaOptions, moneyField } from './shared.js'
 
@@ -30,6 +30,8 @@ export const couponRedemptionSchema = new Schema<CouponRedemptionDoc>(
     redeemedAt: { type: Date },
     releasedAt: { type: Date },
     releaseReason: { type: String, enum: COUPON_RELEASE_REASONS },
+    // Admin manual orders hold their coupon until paid or cancelled (no hold timeout). Missing = storefront.
+    source: { type: String, enum: ORDER_SOURCES, immutable: true },
   },
   baseSchemaOptions
 )

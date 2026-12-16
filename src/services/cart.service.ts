@@ -96,7 +96,7 @@ async function changeCart(userId: Types.ObjectId, change: (lines: CartLineDoc[])
     const saved = await Cart.findOneAndUpdate(
       { _id: current._id, rev: current.rev },
       { $set: { items: next }, $inc: { rev: 1 } },
-      { new: true, runValidators: true, lean: true }
+      { returnDocument: 'after', runValidators: true, lean: true }
     )
     if (saved) return toCartDto(saved)
   }

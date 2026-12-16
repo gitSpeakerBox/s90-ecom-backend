@@ -31,12 +31,17 @@ const selectionSchema = z.strictObject({
   badgeIds: z.array(objectIdSchema).max(10).optional(),
 })
 
-/** Image shown in the cart: an https URL or a storefront path; anything else is not kept. */
+/** Image shown in the cart: an https URL or a storefront path (plus http://localhost outside production); anything else is not kept. */
 const imageSchema = z
   .string()
   .max(2000)
   .optional()
-  .transform((v) => (v && /^(https:\/\/|http:\/\/localhost[:/]|\/)\S*$/i.test(v) ? v : undefined))
+  .transform((v) => {
+    if (!v) return undefined
+    if (/^(https:\/\/|\/(?!\/))\S*$/i.test(v)) return v
+    // Local development images only — checked when the request is validated, not at start-up.
+    return process.env.NODE_ENV !== 'production' && /^http:\/\/localhost[:/]\S*$/i.test(v) ? v : undefined
+  })
 
 /** POST /cart/items — add a line (same product, size and options → quantities add up). */
 export const addCartItemSchema = z.strictObject({

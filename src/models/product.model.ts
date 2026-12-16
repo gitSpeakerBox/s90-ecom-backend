@@ -74,7 +74,7 @@ export const productSchema = new Schema<ProductDoc>(
   {
     type: { type: String, required: true, enum: PRODUCT_TYPES, immutable: false },
     status: { type: String, required: true, enum: PRODUCT_STATUSES, default: 'draft' },
-    // Jerseys: men's / women's / kids' sizes. Shoes have none.
+    // Jerseys: men's / women's / kids' sizes. Shoes and clothes have none.
     sizeType: { type: String, enum: [...JERSEY_SIZE_TYPES, null], default: undefined },
     slug: {
       type: String,
@@ -121,7 +121,7 @@ export const PAID_OPTIONS = ['nameNumber', 'authenticVersion', 'shorts', 'track'
 productSchema.pre('validate', function () {
   const p = this
   // Size types are for jerseys only.
-  if (p.type === 'shoe' && p.sizeType) p.sizeType = undefined
+  if ((p.type === 'shoe' || p.type === 'clothes') && p.sizeType) p.sizeType = undefined
   // Sizes must belong to the product type (and jersey size type) and appear once.
   const seen = new Set<string>()
   p.variants.forEach((v, i) => {
@@ -134,12 +134,12 @@ productSchema.pre('validate', function () {
   if (p.originalPrice !== undefined && p.originalPrice !== null && p.originalPrice <= p.price) {
     p.invalidate('originalPrice', 'must be higher than price')
   }
-  // Paid options: jerseys only, and an enabled option needs a price.
+  // Paid options: jerseys only (never shoes or clothes), and an enabled option needs a price.
   for (const key of PAID_OPTIONS) {
     const option = p.customization?.[key]
     if (!option?.enabled) continue
-    if (p.type === 'shoe') p.invalidate(`customization.${key}.enabled`, 'is only available for jerseys')
-    else if (!(option.price > 0)) p.invalidate(`customization.${key}.price`, 'must be greater than 0 when the option is enabled')
+    if (p.type === 'shoe' || p.type === 'clothes') p.invalidate(`customization.${key}.enabled`, 'is only available for jerseys')
+    else if (p.type === 'jersey' && !(option.price > 0)) p.invalidate(`customization.${key}.price`, 'must be greater than 0 when the option is enabled')
   }
   // A product on sale needs at least one image and one available size.
   if (p.status === 'active') {

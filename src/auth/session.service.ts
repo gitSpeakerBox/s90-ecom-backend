@@ -78,6 +78,12 @@ export async function revokeSession(token: string, scope: SessionScope): Promise
   await Session.deleteOne({ tokenHash: hashToken(token), scope })
 }
 
+/** Signs a user out of every other session (e.g. after a password change), keeping the current one. */
+export async function revokeOtherSessions(userId: Types.ObjectId, keepSessionId: Types.ObjectId): Promise<number> {
+  const result = await Session.deleteMany({ userId, _id: { $ne: keepSessionId } })
+  return result.deletedCount
+}
+
 /** Signs a user out everywhere (e.g. when blocked or when roles change). */
 export async function revokeUserSessions(userId: Types.ObjectId, scope?: SessionScope): Promise<number> {
   const result = await Session.deleteMany({ userId, ...(scope ? { scope } : {}) })

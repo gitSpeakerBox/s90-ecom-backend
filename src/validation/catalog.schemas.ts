@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { BADGE_STYLES, BADGE_TYPES, BANNER_KINDS, BANNER_PLACEMENTS, PLACEMENTS_BY_KIND, PRODUCT_TYPES } from '../types/enums.js'
+import { BADGE_STYLES, BADGE_TYPES, BANNER_KINDS, BANNER_PLACEMENTS, heroRuleOf, PLACEMENTS_BY_KIND, PRODUCT_TYPES } from '../types/enums.js'
 import { ALWAYS_REFINE, NOT_EMPTY, booleanQuerySchema, localizedTextSchema, moneySchema, objectIdSchema, partialLocalizedTextSchema, partialUpdate, slugSchema } from './common.schemas.js'
 
 /** Category, Badge and Banner requests (Admin › Categories, Badges, Hero / Sub Banners). */
@@ -80,7 +80,15 @@ export const createBannerSchema = bannerFields.superRefine((input, ctx) => {
       ctx.addIssue({ code: 'custom', path: ['placement'], message: `is not a ${b.kind} banner placement` })
     }
   }
-  if (!b.categoryId && !b.link) ctx.addIssue({ code: 'custom', path: ['link'], message: 'a banner needs a category or a link' })
+  const hero = b.kind === 'hero' && typeof b.placement === 'string' ? heroRuleOf(b.placement) : null
+  if (hero?.section === 'home') {
+    // Home hero: the placement is the product type; it opens that type's page.
+    if (b.categoryId) ctx.addIssue({ code: 'custom', path: ['categoryId'], message: 'Home banners have no category; choose the product type instead' })
+  } else if (hero?.section === 'page') {
+    if (!b.categoryId) ctx.addIssue({ code: 'custom', path: ['categoryId'], message: 'choose a category' })
+  } else if (!b.categoryId && !b.link) {
+    ctx.addIssue({ code: 'custom', path: ['link'], message: 'a banner needs a category or a link' })
+  }
 }, ALWAYS_REFINE)
 /** Partial update; a multipart update may carry only a new image file. */
 export const updateBannerFieldsSchema = partialUpdate(bannerFields)

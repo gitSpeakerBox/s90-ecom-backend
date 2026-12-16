@@ -346,6 +346,13 @@ export interface OrderDiscountDoc {
   /** Coupon promotion applied at checkout (Admin › Coupons), with its name at order time. */
   couponId?: Types.ObjectId
   couponName?: LocalizedText
+  /**
+   * Where the order's use of its coupon stands (orders placed since coupon
+   * reservations were introduced): `reserved` while unpaid, `redeemed` once paid,
+   * `released` when cancelled / payment failed / the hold expired. Each change of
+   * this field adjusts the coupon's `reservedCount` / `usedCount` exactly once.
+   */
+  couponStatus?: CouponRedemptionStatus
 }
 
 export interface OrderDoc extends Timestamps {
@@ -431,7 +438,10 @@ export interface CouponDoc extends Timestamps {
   startsAt?: Date
   endsAt?: Date
   usageLimit?: number
+  /** Uses by paid orders. */
   usedCount: number
+  /** Uses held by unpaid orders (count towards `usageLimit` until paid or released). Missing on older coupons = 0. */
+  reservedCount?: number
   perCustomerLimit?: number
   isActive: boolean
 }
@@ -460,6 +470,8 @@ export interface CouponRedemptionDoc extends Timestamps {
   redeemedAt?: Date
   releasedAt?: Date
   releaseReason?: CouponReleaseReason
+  /** Where the order was placed. Admin manual orders hold their coupon until paid or cancelled (no hold timeout); missing = storefront. */
+  source?: OrderSource
 }
 
 /* ───────────── Counter (atomic sequences, e.g. order numbers) ───────────── */

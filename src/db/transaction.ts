@@ -28,6 +28,15 @@ async function transactionsSupported(): Promise<boolean> {
   return supported
 }
 
+/**
+ * True when multi-document writes run inside real transactions (replica set).
+ * Callers that compensate failed writes by hand need this: with a transaction
+ * MongoDB already rolled everything back, without one nothing was undone.
+ */
+export function usesTransactions(): Promise<boolean> {
+  return transactionsSupported()
+}
+
 export async function runInTransaction<T>(work: (session: ClientSession | null) => Promise<T>): Promise<T> {
   if (await transactionsSupported()) {
     return mongoose.connection.transaction((session) => work(session))

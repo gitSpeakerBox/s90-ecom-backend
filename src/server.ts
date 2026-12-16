@@ -19,7 +19,7 @@ function readConfig(): AppConfig {
   } catch (err) {
     if (err instanceof ConfigError) {
       logger.error(err.message)
-      logger.error('Copy .env.example to .env and fill in the missing values (see README).')
+      logger.error('Set the missing values in the backend .env file (see README).')
       process.exit(1)
     }
     throw err
@@ -44,7 +44,7 @@ async function main(): Promise<void> {
 
   const app = createApp(config)
   const server: Server = app.listen(config.port, () => {
-    logger.info(`S90 SPORT API listening on port ${config.port} (${config.nodeEnv})`)
+    logger.info(`S90 Stores API listening on port ${config.port} (${config.nodeEnv})`)
     // Never logs the API key or secret.
     if (config.cloudinary) logger.info(`Image uploads: Cloudinary configured (folder "${config.cloudinary.folder}")`)
     else logger.warn('Image uploads: Cloudinary NOT configured — set CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY and CLOUDINARY_API_SECRET in .env')

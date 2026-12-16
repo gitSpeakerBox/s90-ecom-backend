@@ -1,4 +1,4 @@
-# S90 SPORT — Products API
+# S90 Stores — Products API
 
 Base URL (local): `http://localhost:4000`. Money is in **QAR** (at most 2 decimals); the frontend converts for display.
 Errors have the usual shape `{ "error": { "code", "message", "details"? }, "requestId" }`.
@@ -24,7 +24,7 @@ an account lacking the permission gets `403 FORBIDDEN`.
 ```json
 {
   "id": "6b0e795dfe3ef46b73b0308c",
-  "type": "jersey",                       // jersey | shoe
+  "type": "jersey",                       // jersey | shoe | clothes
   "status": "active",                     // draft | active | blocked
   "slug": "barcelona-home-jersey-2026",   // unique, lowercase-hyphenated
   "sku": "BAR-H-26",                      // unique, upper-cased
@@ -39,7 +39,7 @@ an account lacking the permission gets `403 FORBIDDEN`.
     { "url": "https://res.cloudinary.com/<cloud>/image/upload/v1/s90sport/products/abc123.jpg",
       "publicId": "s90sport/products/abc123", "width": 1200, "height": 1500 }
   ],
-  "variants": [                           // sizes: jersey XS–XXL, shoe 39–45
+  "variants": [                           // sizes: jersey XS–XXL, shoe 39–45, clothes XXS–4XL like jerseys (strings)
     { "size": "S", "isAvailable": true },
     { "size": "M", "isAvailable": false },
     { "size": "L", "sku": "BAR-H-26-L", "isAvailable": true }
@@ -79,7 +79,7 @@ Rules enforced on every write:
 
 | Query | Example | Meaning |
 |---|---|---|
-| `type` | `jersey` | `jersey` or `shoe` |
+| `type` | `jersey` | `jersey`, `shoe` or `clothes` |
 | `category` | `club-jerseys` or an ID | category **and its sub-categories** (active ones) |
 | `sizes` | `M,L` / `41,42` | has one of these sizes **available** |
 | `teams` | `Barcelona,Real Madrid` | exact team, case-insensitive |
@@ -270,7 +270,7 @@ Validation example (`400`):
 
 | Method & path | Access | Notes |
 |---|---|---|
-| `GET /api/categories?type=jersey\|shoe&menu=true` | public | Active categories only |
+| `GET /api/categories?type=jersey\|shoe\|clothes&menu=true` | public | Active categories only |
 | `GET /api/admin/categories?type=` | `products:read` | Every category, with `productCount` |
 | `POST /api/admin/categories` | `catalog:write` | `{ name: { en, ar }, type, isActive?, showInMenu?, menuOrder?, slug? }`. The slug is generated from `name.en` when omitted. JSON only: categories have no image. |
 | `PATCH /api/admin/categories/:id` | `catalog:write` | Partial update (JSON), at least one field. |
@@ -301,29 +301,45 @@ Normal badges and sponsor badges share the one `badges` collection (`type: norma
 
 | Method & path | Access | Notes |
 |---|---|---|
-| `GET /api/banners?placement=&kind=hero\|sub` | public | Active banners only, in display order (`displayOrder`, then oldest first). Banners linked to an inactive category are left out. |
+| `GET /api/banners?placement=&kind=hero\|sub` | public | Active banners only, in display order (`displayOrder`, then oldest first). Banners linked to an inactive category are left out (Home hero banners never are: they have no category). Each banner has a resolved `href` (see below). |
 | `GET /api/admin/banners` | `dashboard:read` | Every banner, active and blocked. |
 | `POST /api/admin/banners` | `catalog:write` | Multipart: `{ kind, placement, categoryId, content?: { text: { en?, ar? } }, displayOrder?, isActive? }` as JSON in `data`, plus the `image` file (required, uploaded to Cloudinary). |
 | `PATCH /api/admin/banners/:id` | `catalog:write` | Partial update, as JSON or multipart with a new `image`. The old image is deleted after the save. Changing `placement` moves the banner. |
 | `DELETE /api/admin/banners/:id` | `catalog:write` | Deletes the banner, then its Cloudinary image. |
 
-`placement` sets where a banner appears. The Admin form's Banner Type (plus Home Placement for Home banners) maps to:
+`placement` sets where a banner appears. The Admin Hero form's Banner Type (plus Product Type for Home banners) and the Sub form's Section (Home Jerseys, Home Shoes, Home Clothes, Jerseys page, Shoes page, Clothes page) map to:
 
 | Admin selection | Hero `placement` → storefront | Sub `placement` → storefront |
 |---|---|---|
-| Home, Jerseys section | `home-jerseys`: Home page, first slider | `home-jerseys-strip`: Home page jerseys row |
-| Home, Shoes section | `home-shoes`: Home page, second slider | `home-shoes-strip`: Home page shoes row |
+| Home, Jersey | `home-jerseys`: Home page slider, opens `/jerseys` | `home-jerseys-strip`: Home page jerseys row |
+| Home, Shoes | `home-shoes`: Home page slider, opens `/shoes` | `home-shoes-strip`: Home page shoes row |
+| Home, Clothes | `home-clothes`: Home page slider, opens `/clothes` | `home-clothes-strip`: Home page clothes row |
 | Jerseys | `jerseys-page`: `/jerseys` hero | `jerseys-page-cards`: `/jerseys` cards |
 | Shoes | `shoes-page`: `/shoes` hero | `shoes-page-cards`: `/shoes` cards |
+| Clothes | `clothes-page`: `/clothes` hero | `clothes-page-cards`: `/clothes` cards |
 
 A hero banner only accepts hero placements, and a sub banner only accepts sub placements (`400` otherwise).
+
+The three Home hero placements are shown in one combined Home slider.
+
+Hero banner rules (`400` otherwise):
+- **Home hero** (`home-jerseys`, `home-shoes`, `home-clothes`): the placement is the product type. A `categoryId` is rejected; no `link` is needed.
+- **Page hero** (`jerseys-page`, `shoes-page`, `clothes-page`): `categoryId` is required and must be a category of that page's product type.
+- **Sub banners:** they need a `categoryId` or a `link`. A `categoryId` must be a category of the section's product type: `home-jerseys-strip` and `jerseys-page-cards` → jersey, `home-shoes-strip` and `shoes-page-cards` → shoe, `home-clothes-strip` and `clothes-page-cards` → clothes. This is checked on create, and on update when `kind`, `placement` or `categoryId` changes.
+
+`href` in every banner response is where the banner opens, resolved by the backend:
+- Home hero → `/jerseys`, `/shoes` or `/clothes`;
+- otherwise the category → `/collection/<slug>`;
+- otherwise `link`, or `null`.
+
+The Admin hero form edits only the caption (`content.text`, `{ en?, ar? }`). `eyebrow`, `title` and `buttonLabel` are still accepted by the API, and `displayOrder` still orders slides within a section.
 
 ## Coupons (Admin › Coupons)
 
 A coupon can be a storefront promotion, a discount code, or both:
 
 - **Promotion:** English and Arabic `name`, `productTypes`, an optional `categoryId` and an optional checkout `code`. No image is needed; an `image` saved with an older promotion stays on its record.
-  - `productTypes` is `["jersey"]`, `["shoe"]` or `["jersey","shoe"]` for both.
+  - `productTypes` is any non-empty set of `jersey`, `shoe`, `clothes` (the Admin offers one type, Jerseys & Shoes, or all three). Coupons saved as `["jersey","shoe"]` do not cover Clothes until an admin edits them to "All product types".
   - A category is allowed only with a single product type. Without one, the coupon applies to the whole product type(s).
   - Active promotions are announced in the green scrolling bar between the top bar and the navigation on every storefront page as "NAME — 20% OFF" (name in the site language and the discount; flat amounts in the customer's currency), and offered at checkout. There are no coupon banners on the Jerseys / Shoes pages or the listings any more.
 - **Discount code:** coupons created before Admin › Coupons existed have only a `code`. Manual orders and the checkout code field still apply them; the announcement bar does not show them.

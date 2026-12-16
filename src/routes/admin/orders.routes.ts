@@ -1,8 +1,15 @@
 import { Router } from 'express'
 import { authOf, type AuthMiddleware } from '../../middleware/auth.js'
-import { createManualOrder, getAdminOrder, listAdminOrders, updateAdminOrderPayment, updateAdminOrderStatus } from '../../services/order.service.js'
+import { ADMIN_ORDERS_DEFAULT_LIMIT, createManualOrder, getAdminOrder, listAdminOrders, updateAdminOrderPayment, updateAdminOrderStatus } from '../../services/order.service.js'
 import { createManualOrderSchema, updateOrderPaymentSchema, updateOrderStatusSchema } from '../../validation/order.schemas.js'
 import { param } from './products.routes.js'
+import { z } from 'zod'
+
+/** Optional paging (the Orders page loads the default list without it). */
+const listQuerySchema = z.object({
+  page: z.coerce.number().int().min(1).default(1),
+  limit: z.coerce.number().int().min(1).max(ADMIN_ORDERS_DEFAULT_LIMIT).default(ADMIN_ORDERS_DEFAULT_LIMIT),
+})
 
 export interface OrderAdminDeps {
   auth: AuthMiddleware
@@ -23,8 +30,9 @@ export function createAdminOrdersRouter({ auth, paymentLinkBaseUrl }: OrderAdmin
     next()
   })
 
-  router.get('/', auth.requirePermission('orders:read'), async (_req, res) => {
-    res.json({ data: await listAdminOrders() })
+  router.get('/', auth.requirePermission('orders:read'), async (req, res) => {
+    const { page, limit } = listQuerySchema.parse(req.query)
+    res.set('Cache-Control', 'no-store').json(await listAdminOrders(page, limit))
   })
 
   router.get('/:orderNumber', auth.requirePermission('orders:read'), async (req, res) => {

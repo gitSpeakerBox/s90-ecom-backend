@@ -48,6 +48,10 @@ export async function connectDatabase(uri: string, options: ConnectOptions): Pro
     appName: 's90-sport-api',
     autoIndex: options.autoIndex,
     serverSelectionTimeoutMS: 10_000,
+    // A request never waits forever: no free connection within 10 s, or no answer on a
+    // socket within 45 s (longer than any normal query; index builds run server-side).
+    waitQueueTimeoutMS: 10_000,
+    socketTimeoutMS: 45_000,
     maxPoolSize: 10,
   })
   // Listeners are attached after the first successful connection, so a failed

@@ -9,7 +9,8 @@ import { z } from 'zod'
  * Values come from the process environment. For local development a `.env`
  * file in the backend root is read as well; variables already set in the
  * environment (e.g. by the hosting platform) always take precedence.
- * Secrets never live in source code — see `.env.example`.
+ * Secrets never live in source code — they go in the git-ignored `.env`
+ * (variable list: README → Environment variables).
  */
 
 const ENV_FILE = fileURLToPath(new URL('../../.env', import.meta.url))

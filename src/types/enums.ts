@@ -2,7 +2,7 @@
  * Enums and shared constants — the single source for allowed values.
  * Models, validation schemas and DTOs all derive their types from these
  * arrays, so a value is added in one place only. Values mirror what the
- * S90 SPORT frontend already uses (sizes, order statuses, payment methods,
+ * S90 Stores frontend already uses (sizes, order statuses, payment methods,
  * currencies).
  */
 
@@ -19,8 +19,10 @@ export type Locale = (typeof LOCALES)[number]
 
 /* ───────────── Catalog ───────────── */
 
-export const PRODUCT_TYPES = ['jersey', 'shoe'] as const
+export const PRODUCT_TYPES = ['jersey', 'shoe', 'clothes'] as const
 export type ProductType = (typeof PRODUCT_TYPES)[number]
+/** English plural label per product type, for validation messages. */
+export const PRODUCT_TYPE_LABELS: Record<ProductType, string> = { jersey: 'Jerseys', shoe: 'Shoes', clothes: 'Clothes' }
 
 /** draft = not visible yet; active = on sale; blocked = hidden by an admin. */
 export const PRODUCT_STATUSES = ['draft', 'active', 'blocked'] as const
@@ -40,21 +42,37 @@ export const JERSEY_SIZES_BY_TYPE: Record<JerseySizeType, readonly string[]> = {
   women: JERSEY_SIZES,
   kids: [...JERSEY_SIZES, ...KIDS_NUMERIC_SIZES],
 }
+/**
+ * Clothes sizes: the same letter sizes as jerseys (one shared list, kept as strings).
+ * The admin picks the available ones per product. Clothes saved earlier (XS–3XL) stay valid.
+ */
+export const CLOTHES_SIZES = JERSEY_SIZES
+export type ClothesSize = (typeof CLOTHES_SIZES)[number]
+
 /** Shoe sizes are entered by the admin: numeric, optionally with one decimal (e.g. 38, 42.5). */
 export const SHOE_SIZE_PATTERN = /^\d{1,2}(\.\d)?$/
 
 /**
  * Why a size is not valid for a product, or null when it is. Jerseys use their
  * size type's list (products saved before size types existed count as men's);
- * shoes accept any numeric size from 1 to 60.
+ * shoes accept any numeric size from 1 to 60; clothes use the jersey letter
+ * sizes (CLOTHES_SIZES = JERSEY_SIZES). Every type is checked explicitly.
  */
 export function sizeProblem(type: ProductType, sizeType: JerseySizeType | null | undefined, size: string): string | null {
-  if (type === 'jersey') {
-    const allowed = JERSEY_SIZES_BY_TYPE[sizeType ?? 'men']
-    return allowed.includes(size) ? null : `"${size}" is not a ${sizeType ?? 'men'}'s jersey size (${allowed.join(', ')})`
+  switch (type) {
+    case 'jersey': {
+      const allowed = JERSEY_SIZES_BY_TYPE[sizeType ?? 'men']
+      return allowed.includes(size) ? null : `"${size}" is not a ${sizeType ?? 'men'}'s jersey size (${allowed.join(', ')})`
+    }
+    case 'shoe': {
+      const n = Number(size)
+      return SHOE_SIZE_PATTERN.test(size) && n >= 1 && n <= 60 ? null : `"${size}" is not a shoe size (use numbers such as 38, 42 or 42.5)`
+    }
+    case 'clothes':
+      return (CLOTHES_SIZES as readonly string[]).includes(size) ? null : `"${size}" is not a clothes size (${CLOTHES_SIZES.join(', ')})`
+    default:
+      return `unknown product type "${String(type)}"`
   }
-  const n = Number(size)
-  return SHOE_SIZE_PATTERN.test(size) && n >= 1 && n <= 60 ? null : `"${size}" is not a shoe size (use numbers such as 38, 42 or 42.5)`
 }
 
 /** Jersey version chosen by the customer (Authentic costs extra). */
@@ -81,9 +99,16 @@ export type BadgeStyle = (typeof BADGE_STYLES)[number]
 export const BANNER_KINDS = ['hero', 'sub'] as const
 export type BannerKind = (typeof BANNER_KINDS)[number]
 
-/** Where a banner is shown. Hero placements are the four hero sliders; sub placements the category strips/cards. */
-export const HERO_PLACEMENTS = ['home-jerseys', 'home-shoes', 'jerseys-page', 'shoes-page'] as const
-export const SUB_BANNER_PLACEMENTS = ['home-jerseys-strip', 'home-shoes-strip', 'jerseys-page-cards', 'shoes-page-cards'] as const
+/** Where a banner is shown. Hero placements are the hero sliders; sub placements the category strips/cards. */
+export const HERO_PLACEMENTS = ['home-jerseys', 'home-shoes', 'home-clothes', 'jerseys-page', 'shoes-page', 'clothes-page'] as const
+export const SUB_BANNER_PLACEMENTS = [
+  'home-jerseys-strip',
+  'home-shoes-strip',
+  'home-clothes-strip',
+  'jerseys-page-cards',
+  'shoes-page-cards',
+  'clothes-page-cards',
+] as const
 export const BANNER_PLACEMENTS = [...HERO_PLACEMENTS, ...SUB_BANNER_PLACEMENTS] as const
 export type HeroPlacement = (typeof HERO_PLACEMENTS)[number]
 export type SubBannerPlacement = (typeof SUB_BANNER_PLACEMENTS)[number]
@@ -91,6 +116,56 @@ export type BannerPlacement = (typeof BANNER_PLACEMENTS)[number]
 export const PLACEMENTS_BY_KIND: Record<BannerKind, readonly BannerPlacement[]> = {
   hero: HERO_PLACEMENTS,
   sub: SUB_BANNER_PLACEMENTS,
+}
+
+/** Catalog page of each product type (destination of a Home hero banner). */
+export const PRODUCT_TYPE_PATHS: Record<ProductType, '/jerseys' | '/shoes' | '/clothes'> = {
+  jersey: '/jerseys',
+  shoe: '/shoes',
+  clothes: '/clothes',
+}
+
+/**
+ * Hero banner rules per placement:
+ * - Home (`home-*`): the placement stores the product type the banner
+ *   represents; no category; it opens that product type's page.
+ * - Product page (`*-page`): a category of the same product type is required;
+ *   it opens that category's page.
+ */
+export const HOME_HERO_PRODUCT_TYPE = {
+  'home-jerseys': 'jersey',
+  'home-shoes': 'shoe',
+  'home-clothes': 'clothes',
+} as const satisfies Partial<Record<HeroPlacement, ProductType>>
+
+export const PAGE_HERO_PRODUCT_TYPE = {
+  'jerseys-page': 'jersey',
+  'shoes-page': 'shoe',
+  'clothes-page': 'clothes',
+} as const satisfies Partial<Record<HeroPlacement, ProductType>>
+
+export type HeroRule = { section: 'home' | 'page'; productType: ProductType }
+
+/** Product type of the categories each sub banner placement may link to. */
+export const SUB_PLACEMENT_PRODUCT_TYPE: Record<SubBannerPlacement, ProductType> = {
+  'home-jerseys-strip': 'jersey',
+  'home-shoes-strip': 'shoe',
+  'home-clothes-strip': 'clothes',
+  'jerseys-page-cards': 'jersey',
+  'shoes-page-cards': 'shoe',
+  'clothes-page-cards': 'clothes',
+}
+
+/** The hero rule of a placement; null for sub banner placements. */
+export function heroRuleOf(placement: string | undefined | null): HeroRule | null {
+  if (!placement) return null
+  if (Object.prototype.hasOwnProperty.call(HOME_HERO_PRODUCT_TYPE, placement)) {
+    return { section: 'home', productType: HOME_HERO_PRODUCT_TYPE[placement as keyof typeof HOME_HERO_PRODUCT_TYPE] }
+  }
+  if (Object.prototype.hasOwnProperty.call(PAGE_HERO_PRODUCT_TYPE, placement)) {
+    return { section: 'page', productType: PAGE_HERO_PRODUCT_TYPE[placement as keyof typeof PAGE_HERO_PRODUCT_TYPE] }
+  }
+  return null
 }
 
 /* ───────────── Users ───────────── */
@@ -101,7 +176,7 @@ export type UserRole = (typeof USER_ROLES)[number]
 export const USER_STATUSES = ['active', 'blocked'] as const
 export type UserStatus = (typeof USER_STATUSES)[number]
 
-export const AUTH_PROVIDERS = ['email', 'phone', 'google'] as const
+export const AUTH_PROVIDERS = ['email', 'phone', 'google', 'apple'] as const
 export type AuthProvider = (typeof AUTH_PROVIDERS)[number]
 
 /* ───────────── Authentication ───────────── */

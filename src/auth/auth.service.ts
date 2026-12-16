@@ -1,3 +1,4 @@
+import type { Types } from 'mongoose'
 import { User, type UserDocument } from '../models/user.model.js'
 import type { CurrentUserResponse } from '../types/dto/responses.js'
 import type { RegisterRequest } from '../types/dto/requests.js'
@@ -25,18 +26,18 @@ export const authErrors = {
   forbidden: () => new AppError(403, 'FORBIDDEN', 'You do not have permission to perform this action.'),
   emailTaken: () => new AppError(409, 'EMAIL_TAKEN', 'An account with this email address already exists.', { fields: ['email'] }),
   phoneTaken: () => new AppError(409, 'PHONE_TAKEN', 'An account with this phone number already exists.', { fields: ['phone'] }),
-  // Google / phone sign-in (Firebase)
+  // Google / Apple / phone sign-in (Firebase)
   signInMethodNotAllowed: () =>
     new AppError(403, 'SIGN_IN_METHOD_NOT_ALLOWED', 'This account can only sign in with its email address and password.'),
   googleEmailUnverified: () =>
     new AppError(403, 'GOOGLE_EMAIL_UNVERIFIED', 'The email address of this Google account is not verified. Verify it with Google or sign in another way.'),
   profileRequired: () =>
-    new AppError(422, 'PROFILE_REQUIRED', 'Please enter your name to create your S90 SPORT account.', [{ path: 'firstName', message: 'is required' }]),
+    new AppError(422, 'PROFILE_REQUIRED', 'Please enter your name to create your S90 Stores account.', [{ path: 'firstName', message: 'is required' }]),
   linkPasswordRequired: (method: FirebaseIdentity['provider']) =>
     new AppError(
       409,
       'LINK_PASSWORD_REQUIRED',
-      `An S90 SPORT account already uses this ${method === 'google' ? 'email address' : 'phone number'}. Enter that account's password to connect it.`,
+      `An S90 Stores account already uses this ${method === 'phone' ? 'phone number' : 'email address'}. Enter that account's password to connect it.`,
       { method }
     ),
   linkPasswordInvalid: () => new AppError(401, 'LINK_PASSWORD_INVALID', 'Incorrect password.', [{ path: 'password', message: 'is incorrect' }]),
@@ -44,9 +45,11 @@ export const authErrors = {
     new AppError(
       409,
       'ACCOUNT_LINK_UNAVAILABLE',
-      `This ${method === 'google' ? 'email address' : 'phone number'} belongs to another S90 SPORT account. Sign in with that account's usual method.`,
+      `This ${method === 'phone' ? 'phone number' : 'email address'} belongs to another S90 Stores account. Sign in with that account's usual method.`,
       { method }
     ),
+  appleEmailMissing: () =>
+    new AppError(422, 'APPLE_EMAIL_MISSING', 'Your Apple ID did not share an email address, so an account cannot be created with it. Please sign in another way.'),
   phoneMismatch: () => new AppError(400, 'VALIDATION_ERROR', 'The phone number does not match the verified number.', [{ path: 'dialCode', message: 'does not match the verified phone number' }]),
 }
 
@@ -103,13 +106,18 @@ export async function registerCustomer(input: RegisterRequest): Promise<UserDocu
     }
     throw err
   }
-  // Orders already placed for this email (e.g. Admin Manual Orders) become the new account's.
-  await linkOrdersQuietly(user)
+  // No order linking here: the email address of a password sign-up is not verified, so
+  // guest orders placed with it are NOT attached (they stay private to whoever placed them).
   return user
 }
 
-/** Links unclaimed orders for the user's email; a failure never blocks sign-up or sign-in (orders still match by email). */
+/**
+ * Links unclaimed (guest) orders for the user's email — only when the account's email
+ * address is verified (e.g. by Google). An unverified address proves nothing about who
+ * placed those orders. A failure never blocks sign-up or sign-in.
+ */
 async function linkOrdersQuietly(user: UserDocument): Promise<void> {
+  if (!user.email || !user.emailVerifiedAt) return
   try {
     await claimOrdersByEmail(user)
   } catch (err) {
@@ -166,12 +174,31 @@ export async function verifyCredentials(email: string, password: string, scope: 
   return user
 }
 
-/* ───────────── Google / phone sign-in (identity verified by Firebase) ───────────── */
+/**
+ * Checks the signed-in user's current password (e.g. before changing it). A
+ * wrong password counts towards the account lockout, like a wrong sign-in.
+ * False when the account has no password (Google / phone sign-in only).
+ */
+export async function checkCurrentPassword(userId: Types.ObjectId, password: string): Promise<'ok' | 'wrong' | 'no_password'> {
+  const user = await User.findById(userId).select('+passwordHash')
+  if (!user) throw authErrors.unauthenticated()
+  if (!user.passwordHash) return 'no_password'
+  if (user.lockedUntil && user.lockedUntil.getTime() > Date.now()) throw authErrors.locked(user.lockedUntil)
+  const { ok } = await verifyPassword(user.passwordHash, password)
+  if (!ok) {
+    await recordFailedLogin(user)
+    return 'wrong'
+  }
+  if (user.failedLoginAttempts > 0) await User.updateOne({ _id: user._id }, { $set: { failedLoginAttempts: 0 } })
+  return 'ok'
+}
+
+/* ───────────── Google / Apple / phone sign-in (identity verified by Firebase) ───────────── */
 
 export interface FirebaseSignInInput {
   /** Dial code the customer chose (needed to store a new phone account's number as dial code + number). */
   dialCode?: string
-  /** Name for a new account (phone sign-ups; Google sign-ups without a name). */
+  /** Name for a new account (phone sign-ups; Google / Apple sign-ups without a name). Never changes an existing account's name. */
   firstName?: string
   lastName?: string
   /** Password of an existing account whose email / phone was never verified (proves ownership before linking). */
@@ -183,7 +210,7 @@ export interface FirebaseSignInResult {
   created: boolean
 }
 
-/** Google and phone sign-in never open staff or admin accounts (those keep email + password only). */
+/** Google, Apple and phone sign-in never open staff or admin accounts (those keep email + password only). */
 function assertCustomerAccount(user: UserDocument): void {
   if (hasAdminAccess(user.roles)) throw authErrors.signInMethodNotAllowed()
 }
@@ -233,13 +260,20 @@ async function completeSignIn(user: UserDocument, identity: FirebaseIdentity, pa
 
   const now = new Date()
   const set: Record<string, unknown> = { lastLoginAt: now }
-  if (identity.provider === 'google' && identity.emailVerified && identity.email === user.email && !user.emailVerifiedAt) set.emailVerifiedAt = now
+  if ((identity.provider === 'google' || identity.provider === 'apple') && identity.emailVerified && identity.email === user.email && !user.emailVerifiedAt) {
+    set.emailVerifiedAt = now
+  }
   if (identity.provider === 'phone' && identity.phoneE164 === user.phone?.e164 && !user.phoneVerifiedAt) set.phoneVerifiedAt = now
   if (passwordConfirmed) set.failedLoginAttempts = 0
   await User.updateOne({ _id: user._id }, { $set: set, ...(passwordConfirmed ? { $unset: { lockedUntil: 1 } } : {}) })
 
   if (!user.providers.some((p) => p.provider === identity.provider)) {
-    const provider = identity.provider === 'google' ? { provider: 'google', providerUserId: identity.googleId, linkedAt: now } : { provider: 'phone', linkedAt: now }
+    const provider =
+      identity.provider === 'google'
+        ? { provider: 'google', providerUserId: identity.googleId, linkedAt: now }
+        : identity.provider === 'apple'
+          ? { provider: 'apple', providerUserId: identity.appleId, linkedAt: now }
+          : { provider: 'phone', linkedAt: now }
     // Conditional, so two simultaneous sign-ins cannot link the same method twice.
     await User.updateOne({ _id: user._id, 'providers.provider': { $ne: identity.provider } }, { $push: { providers: provider } })
   }
@@ -247,7 +281,8 @@ async function completeSignIn(user: UserDocument, identity: FirebaseIdentity, pa
   user.lastLoginAt = now
   if (set.emailVerifiedAt) user.emailVerifiedAt = now
   if (set.phoneVerifiedAt) user.phoneVerifiedAt = now
-  if (user.email && (user.emailVerifiedAt || passwordConfirmed)) await linkOrdersQuietly(user)
+  // A confirmed password proves the account, not the email address: link by verified email only.
+  await linkOrdersQuietly(user)
   return user
 }
 
@@ -287,6 +322,50 @@ async function googleSignIn(identity: Extract<FirebaseIdentity, { provider: 'goo
   return { user, created: true }
 }
 
+/**
+ * Apple sign-in. The Apple ID (`sub`) is the identity: the email Apple shares
+ * may be a private relay address and the name is sent on the first
+ * authorization only, so neither is used to recognise a returning customer
+ * and an existing name is never replaced.
+ */
+async function appleSignIn(identity: Extract<FirebaseIdentity, { provider: 'apple' }>, input: FirebaseSignInInput): Promise<FirebaseSignInResult> {
+  // 1. This Apple ID was used before: the same customer, whatever email Apple shares now.
+  const linked = await User.findOne({ providers: { $elemMatch: { provider: 'apple', providerUserId: identity.appleId } } }).select('+passwordHash')
+  if (linked) return { user: await completeSignIn(linked, identity, false), created: false }
+
+  // 2. An account already uses this email address. It is never merged on the
+  //    email alone: its owner must confirm with that account's password.
+  if (identity.email) {
+    const byEmail = await User.findOne({ email: identity.email }).select('+passwordHash')
+    if (byEmail) {
+      assertCustomerAccount(byEmail)
+      const connected = byEmail.providers.find((p) => p.provider === 'apple')
+      // Created a moment ago by a simultaneous sign-in with this same Apple ID.
+      if (connected?.providerUserId === identity.appleId) return { user: await completeSignIn(byEmail, identity, false), created: false }
+      // Another Apple ID is already connected to it.
+      if (connected) throw authErrors.linkUnavailable('apple')
+      await confirmLinkPassword(byEmail, input.password, 'apple')
+      return { user: await completeSignIn(byEmail, identity, true), created: false }
+    }
+  }
+
+  // 3. A new customer. An account needs an email address or a phone number.
+  if (!identity.email) throw authErrors.appleEmailMissing()
+  const now = new Date()
+  const user = await User.create({
+    ...newAccountName(input, identity.name),
+    email: identity.email,
+    ...(identity.emailVerified ? { emailVerifiedAt: now } : {}),
+    roles: ['customer'],
+    status: 'active',
+    providers: [{ provider: 'apple', providerUserId: identity.appleId, linkedAt: now }],
+    lastLoginAt: now,
+  })
+  logger.info('Customer account created with Apple sign-in', { userId: String(user._id), privateRelay: identity.privateRelay })
+  await linkOrdersQuietly(user)
+  return { user, created: true }
+}
+
 async function phoneSignIn(identity: Extract<FirebaseIdentity, { provider: 'phone' }>, input: FirebaseSignInInput): Promise<FirebaseSignInResult> {
   const existing = await User.findOne({ 'phone.e164': identity.phoneE164 }).select('+passwordHash')
   if (existing) {
@@ -311,9 +390,11 @@ async function phoneSignIn(identity: Extract<FirebaseIdentity, { provider: 'phon
 }
 
 /**
- * Google / phone sign-in for the storefront. The identity was verified by
+ * Google / Apple / phone sign-in for the storefront. The identity was verified by
  * Firebase; this decides which customer it is:
- * - the same Google account / verified phone number as before → that account;
+ * - the same Google account / Apple ID / verified phone number as before → that account;
+ * - Apple: an existing account with the same email → linked only after its
+ *   password is confirmed (never merged on the email alone);
  * - an existing account with this (Google-verified) email or this phone number
  *   that was never verified → linked only after its password is confirmed;
  * - otherwise a new customer account (no duplicates: email, phone and Google
@@ -323,7 +404,14 @@ async function phoneSignIn(identity: Extract<FirebaseIdentity, { provider: 'phon
 export async function signInWithFirebase(identity: FirebaseIdentity, input: FirebaseSignInInput): Promise<FirebaseSignInResult> {
   for (let attempt = 0; ; attempt++) {
     try {
-      return identity.provider === 'google' ? await googleSignIn(identity, input) : await phoneSignIn(identity, input)
+      switch (identity.provider) {
+        case 'google':
+          return await googleSignIn(identity, input)
+        case 'apple':
+          return await appleSignIn(identity, input)
+        case 'phone':
+          return await phoneSignIn(identity, input)
+      }
     } catch (err) {
       // Two first sign-ins racing: the unique indexes keep one account; the other attempt then finds it.
       if (!isDuplicateKeyError(err)) throw err

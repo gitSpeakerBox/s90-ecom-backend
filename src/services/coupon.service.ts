@@ -5,8 +5,10 @@ import type { ImageAsset } from '../types/common.js'
 import type { CategoryDoc, CouponDoc } from '../types/documents.js'
 import type { ActiveCouponQuery, AdminCouponListQuery, CreateCouponRequest, UpdateCouponRequest } from '../types/dto/requests.js'
 import type { CategorySummary, CouponResponse } from '../types/dto/responses.js'
-import type { ProductType } from '../types/enums.js'
+import { PRODUCT_TYPE_LABELS, PRODUCT_TYPES, type ProductType } from '../types/enums.js'
 import { AppError } from '../utils/AppError.js'
+import { sizedImageUrl } from '../utils/imageUrl.js'
+import { roundMoney } from '../utils/money.js'
 import { assertValidImages, destroyQuietly, uploadAll, type ImageStorage, type UploadFile } from './imageStorage.js'
 
 /**
@@ -160,11 +162,114 @@ export async function loadActivePromotions(query: ActiveCouponQuery = {}): Promi
         value: c.value,
         minSubtotal: typeof c.minSubtotal === 'number' && c.minSubtotal > 0 ? c.minSubtotal : null,
         code: c.code ?? null,
-        image: c.image?.url ? { url: c.image.url, ...(c.image.width ? { width: c.image.width } : {}), ...(c.image.height ? { height: c.image.height } : {}) } : null,
+        image: c.image?.url ? { url: sizedImageUrl(c.image.url, 'card'), ...(c.image.width ? { width: c.image.width } : {}), ...(c.image.height ? { height: c.image.height } : {}) } : null,
       },
     })
   }
   return result
+}
+
+/* ───────────── Coupon rules (checkout and Admin › Manual Order) ───────────── */
+
+/** One priced order line, as coupon eligibility sees it. */
+export type LineForCoupon = { productType: ProductType; categoryIds: string[]; lineTotal: number }
+
+export interface CouponEvaluation {
+  eligible: boolean
+  reason: 'below_minimum' | 'no_eligible_items' | null
+  /** Subtotal of the cart lines the coupon applies to (QAR, before shipping). */
+  eligibleSubtotal: number
+  /** Discount for this cart (QAR); 0 when not eligible. */
+  discount: number
+  /** Amount still needed to reach the minimum (QAR); 0 when reached. */
+  shortfall: number
+}
+
+/**
+ * The coupon's discount for these lines, calculated from the saved coupon only.
+ * Only lines of the coupon's product types (and its category, when it has one)
+ * count; their subtotal must reach the minimum; the discount applies to those
+ * lines only (percentage of them, or the flat amount, never more than them).
+ */
+export function evaluateCoupon(
+  coupon: Pick<LeanCoupon, 'productTypes' | 'productType' | 'categoryId' | 'discountType' | 'value' | 'minSubtotal' | 'maxDiscount'>,
+  lines: readonly LineForCoupon[]
+): CouponEvaluation {
+  // A code-only coupon (no product types) applies to every product.
+  const types = typesOf(coupon)
+  const categoryId = coupon.categoryId ? String(coupon.categoryId) : null
+  const eligibleSubtotal = roundMoney(
+    lines.filter((l) => (types.length === 0 || types.includes(l.productType)) && (!categoryId || l.categoryIds.includes(categoryId))).reduce((s, l) => s + l.lineTotal, 0)
+  )
+  const minimum = typeof coupon.minSubtotal === 'number' && coupon.minSubtotal > 0 ? coupon.minSubtotal : 0
+  const shortfall = roundMoney(Math.max(0, minimum - eligibleSubtotal))
+  if (eligibleSubtotal <= 0) return { eligible: false, reason: 'no_eligible_items', eligibleSubtotal: 0, discount: 0, shortfall }
+  if (shortfall > 0) return { eligible: false, reason: 'below_minimum', eligibleSubtotal, discount: 0, shortfall }
+  let discount = coupon.discountType === 'percentage' ? (eligibleSubtotal * coupon.value) / 100 : coupon.value
+  if (coupon.discountType === 'percentage' && coupon.maxDiscount) discount = Math.min(discount, coupon.maxDiscount)
+  return { eligible: true, reason: null, eligibleSubtotal, discount: roundMoney(Math.min(discount, eligibleSubtotal)), shortfall: 0 }
+}
+
+/** Order item snapshots (with each product's category IDs) as coupon lines. */
+export function couponLines(items: readonly { productType: ProductType; lineTotal: number }[], categoryIds: readonly string[][]): LineForCoupon[] {
+  return items.map((item, i) => ({ productType: item.productType, categoryIds: categoryIds[i] ?? [], lineTotal: item.lineTotal }))
+}
+
+/** Every use is taken: paid uses plus uses held by unpaid orders reach the limit. */
+export const fullyUsed = (c: Pick<LeanCoupon, 'usageLimit' | 'usedCount' | 'reservedCount'>) =>
+  Boolean(c.usageLimit && c.usedCount + (c.reservedCount ?? 0) >= c.usageLimit)
+
+/** Customer-facing messages (the storefront shows its own translations of each error code). */
+export const COUPON_MESSAGES = {
+  notFound: 'Invalid coupon code. Please check and try again.',
+  unavailable: 'This coupon is no longer available.',
+  belowMinimum: 'Your order does not meet the minimum amount required for this coupon.',
+  noEligibleItems: 'This coupon does not apply to the products in your cart.',
+  alreadyUsed: 'You have already used this coupon.',
+  pendingOrder: 'This coupon is already applied to an order awaiting payment.',
+  signIn: 'Sign in to use a coupon.',
+} as const
+
+const normalizeCode = (code: string) => code.trim().toUpperCase()
+
+/**
+ * The coupon with this code, if it can be used today: an active promotion with
+ * this code, or an older code-only coupon (no name or image; applies to every
+ * product). `missing` = no coupon has this code; `unavailable` = it is switched
+ * off, outside its dates, fully used, or its category is hidden.
+ */
+export async function couponByCode(code: string, promotions?: ActivePromotion[]): Promise<{ ok: true; entry: ActivePromotion } | { ok: false; reason: 'missing' | 'unavailable' }> {
+  const stored = await Coupon.findOne({ code: normalizeCode(code) }).lean<LeanCoupon>()
+  if (!stored) return { ok: false, reason: 'missing' }
+  const id = String(stored._id)
+  const promotion = (promotions ?? (await loadActivePromotions())).find((p) => p.view.id === id)
+  if (promotion) return fullyUsed(promotion.coupon) ? { ok: false, reason: 'unavailable' } : { ok: true, entry: promotion }
+  const isPromotion = Boolean(stored.name || typesOf(stored).length || stored.image)
+  const now = Date.now()
+  const inWindow = (!stored.startsAt || stored.startsAt.getTime() <= now) && (!stored.endsAt || stored.endsAt.getTime() > now)
+  if (isPromotion || !stored.isActive || !inWindow || fullyUsed(stored)) return { ok: false, reason: 'unavailable' }
+  if (stored.categoryId) {
+    const category = await Category.findById(stored.categoryId).select('isActive').lean<{ isActive: boolean }>()
+    if (!category?.isActive) return { ok: false, reason: 'unavailable' }
+  }
+  const label = stored.code ?? id
+  return {
+    ok: true,
+    entry: {
+      coupon: stored,
+      view: {
+        id,
+        name: { en: label, ar: label },
+        productTypes: [...PRODUCT_TYPES],
+        category: null,
+        discountType: stored.discountType,
+        value: stored.value,
+        minSubtotal: typeof stored.minSubtotal === 'number' && stored.minSubtotal > 0 ? stored.minSubtotal : null,
+        code: stored.code ?? null,
+        image: null,
+      },
+    },
+  }
 }
 
 /** The category must exist and be of the coupon's (single) product type. */
@@ -179,7 +284,7 @@ async function assertCategory(categoryId: unknown, productTypes: readonly Produc
     throw new AppError(400, 'INVALID_REFERENCE', 'The selected category does not exist.', [{ path: 'categoryId', message: 'category does not exist' }])
   }
   if (productType && category.type !== productType) {
-    const label = productType === 'shoe' ? 'Shoes' : 'Jerseys'
+    const label = PRODUCT_TYPE_LABELS[productType]
     throw new AppError(400, 'VALIDATION_ERROR', 'The data is invalid.', [{ path: 'categoryId', message: `choose a ${label} category` }])
   }
 }

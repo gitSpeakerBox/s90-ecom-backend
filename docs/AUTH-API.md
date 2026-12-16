@@ -1,4 +1,4 @@
-# S90 SPORT — Authentication API
+# S90 Stores — Authentication API
 
 Base URL (local): `http://localhost:4000`. All bodies are JSON (`Content-Type: application/json`).
 
@@ -40,7 +40,7 @@ Base URL (local): `http://localhost:4000`. All bodies are JSON (`Content-Type: a
   | Failed attempts per IP | 30 per 15 min | 15 per 15 min |
   | Registrations per IP | 10 per hour | — |
   | Refreshes per IP | 30 per minute | 30 per minute |
-  | Failed Google / phone exchanges per IP | 30 per 15 min | — |
+  | Failed Google / Apple / phone exchanges per IP | 30 per 15 min | — |
 
   Exceeding a limit returns `429 TOO_MANY_REQUESTS` with `RateLimit` and `Retry-After` headers.
 
@@ -144,9 +144,9 @@ alive automatically, so the frontend only needs this after sensitive actions or 
 | `401` / `403` | As for `me`, plus `403 CSRF_TOKEN_INVALID` |
 | `409 SESSION_CHANGED` | Another tab refreshed at the same moment; call `me` again |
 
-### `POST /api/auth/firebase` — Google and phone (SMS code) sign-in
+### `POST /api/auth/firebase` — Google, Apple and phone (SMS code) sign-in
 
-Firebase only **proves the identity** in the browser (Google account, or a phone number confirmed with an SMS code).
+Firebase only **proves the identity** in the browser (Google account, Apple ID, or a phone number confirmed with an SMS code).
 The browser sends the Firebase ID token once; the server verifies it with the Firebase Admin SDK and starts the same
 customer session as `login` (cookie, `csrfToken`, lifetimes). Firebase keeps no session of its own: the storefront uses
 in-memory persistence and signs out of Firebase immediately after reading the token. Staff/admin sessions are never
@@ -159,9 +159,9 @@ Body:
 
 | Field | When |
 |---|---|
-| `idToken` | Always. Must be from this Firebase project, signed in with **Google** or **phone**, at most 10 minutes ago |
+| `idToken` | Always. Must be from this Firebase project, signed in with **Google**, **Apple** or **phone**, at most 10 minutes ago |
 | `dialCode` | Phone sign-in (e.g. `+974`): splits the verified number into dial code + number for a new account |
-| `firstName`, `lastName` | After `422 PROFILE_REQUIRED` (new phone account, or a Google account without a name) |
+| `firstName`, `lastName` | After `422 PROFILE_REQUIRED` (new phone account, or a Google / Apple account without a name). Ignored for existing accounts: their name is never replaced |
 | `password` | After `409 LINK_PASSWORD_REQUIRED` (see below) |
 
 Unknown fields (such as `roles`) are stripped. Follow-up requests resend the **same** `idToken`.
@@ -171,16 +171,25 @@ How the customer is found:
 1. **Google:** the account already connected to this Google account ID (`providers[].providerUserId`), else the
    account with the same email (Google must report the email as verified, otherwise `403 GOOGLE_EMAIL_UNVERIFIED`),
    else a new customer with that email (`emailVerifiedAt` set, no password).
-2. **Phone:** the account with this number (`phone.e164`), else a new customer with the number (`phoneVerifiedAt` set,
+2. **Apple:** the account already connected to this Apple user ID (`providers[].providerUserId` with provider
+   `apple`; the ID comes from the verified token's `firebase.identities["apple.com"]`, never from the request). Apple's
+   email may be a private relay address (`…@privaterelay.appleid.com`): it is a valid, stored email and is never used to
+   recognise a returning customer. An existing account with the same email is **never merged automatically**: the
+   server answers `409 LINK_PASSWORD_REQUIRED` (`details.method: apple`) even when that email is verified, and links
+   only after that account's password is sent; an account without a password gets `409 ACCOUNT_LINK_UNAVAILABLE`.
+   Otherwise a new customer with Apple's email (`emailVerifiedAt` set when Apple verified it). Apple sends the name on
+   the first authorization only, so a new account without a name gets `422 PROFILE_REQUIRED`; returning customers
+   keep their stored name. No email at all → `422 APPLE_EMAIL_MISSING`. Setup: [APPLE-SIGN-IN.md](APPLE-SIGN-IN.md).
+3. **Phone:** the account with this number (`phone.e164`), else a new customer with the number (`phoneVerifiedAt` set,
    no email or password; the name is required).
-3. **Linking needs proof of ownership.** If the matched account's email / phone was never verified (for example it was
+4. **Linking needs proof of ownership.** If the matched account's email / phone was never verified (for example it was
    typed in at registration), matching it proves nothing about who created that account, so the server answers
    `409 LINK_PASSWORD_REQUIRED` and only links after that account's password is sent (wrong passwords count towards
    the normal lockout). The account keeps its password; the email / phone is then marked verified, and the method is
    added to `providers` so later sign-ins need no password.
-4. Accounts with a `staff` or `admin` role are refused (`403 SIGN_IN_METHOD_NOT_ALLOWED`): they sign in with email and
+5. Accounts with a `staff` or `admin` role are refused (`403 SIGN_IN_METHOD_NOT_ALLOWED`): they sign in with email and
    password only. Blocked accounts get `403 ACCOUNT_BLOCKED`.
-5. No duplicates: email, phone number and Google account ID are unique; simultaneous first sign-ins end in one account.
+6. No duplicates: email, phone number, Google account ID and Apple user ID are unique; simultaneous first sign-ins end in one account.
 
 | Status | Meaning |
 |---|---|
@@ -191,9 +200,10 @@ How the customer is found:
 | `403 SIGN_IN_METHOD_NOT_ALLOWED` | Staff / admin account |
 | `403 GOOGLE_EMAIL_UNVERIFIED` | Google did not verify the email address |
 | `403 ACCOUNT_BLOCKED` | Blocked account |
-| `409 LINK_PASSWORD_REQUIRED` | `details.method`: `google` / `phone`. Resend with `password` |
-| `409 ACCOUNT_LINK_UNAVAILABLE` | The email belongs to an account already connected to another Google account, or the matched account has no password to confirm |
+| `409 LINK_PASSWORD_REQUIRED` | `details.method`: `google` / `apple` / `phone`. Resend with `password` |
+| `409 ACCOUNT_LINK_UNAVAILABLE` | The email belongs to an account already connected to another Google account / Apple ID, or the matched account has no password to confirm |
 | `422 PROFILE_REQUIRED` | Resend with `firstName` (and optionally `lastName`) |
+| `422 APPLE_EMAIL_MISSING` | New Apple account whose Apple ID shared no email address |
 | `429 ACCOUNT_LOCKED` / `TOO_MANY_REQUESTS` | Lockout / rate limit |
 | `503 FIREBASE_NOT_CONFIGURED` | `FIREBASE_PROJECT_ID` not set |
 
@@ -226,7 +236,7 @@ Each order carries its number, status and status dates, payment method and statu
 - **Error messages:** API errors are shown with English and Arabic messages per error code (`auth.errors.api.*` in the locales).
 - **Google and phone sign-in:** `src/user/services/firebaseAuth.ts` (Firebase Web SDK, loaded on demand, in-memory persistence,
   invisible reCAPTCHA for SMS codes) and `authService.ts` (token exchange). Configuration: `VITE_FIREBASE_*` in
-  `.env.local` (see `.env.example`). When the server asks for a name or the existing account's password, the Login /
+  the frontend `.env` (`s90ecom-frontend/.env`). When the server asks for a name or the existing account's password, the Login /
   Sign Up page shows that step (`SignInFollowUp.tsx`); the token stays in memory only.
 - **Not available yet:** password reset remains disabled until approved and configured.
 
@@ -310,3 +320,42 @@ Accounts from the `users` collection (the one registration and sign-in use). Adm
 - `postman/results/auth-run-2026-12-01.txt` is the latest run: 46 requests (including the rate-limit loop), 96/96 assertions passed.
 
 CLI: `npx newman run postman/S90-Sport-Auth.postman_collection.json -e postman/S90-Sport-Local.postman_environment.json`.
+
+## Guest orders and account ownership
+
+Orders placed as a guest are attached to a customer account, and shown in its
+order history, **only when the account's email address is verified**. Today
+that means Google sign-in with a Google-verified email (`emailVerifiedAt` set).
+
+- **Email + password sign-up:** the address is NOT verified. Guest orders placed
+  with it stay private and are not linked or shown, even after sign-in.
+- **Phone sign-in:** has no email, so there is nothing to link.
+- **Admin › Manual Order:** the order is attached to a registered customer only
+  when that customer's email is verified.
+
+Verifying email addresses for password accounts needs an email provider
+(SMTP or a transactional email API), which is not configured. Until one is
+added and a real verification flow (a signed, expiring link) is built, password
+accounts never receive guest orders. There is intentionally no "mark as
+verified" shortcut.
+
+## Account profile
+
+| Method | Path | Body | Answer |
+|---|---|---|---|
+| GET | `/api/account/profile` | — | `{ data: { id, firstName, lastName?, email?, phone?, createdAt, emailVerified, phoneVerified, signInMethods, hasPassword } }` |
+| PATCH | `/api/account/profile` | `{ firstName?, lastName? ('' removes it), phone? }` | Same as GET |
+| POST | `/api/account/password` | `{ currentPassword, newPassword }` | 204; the account's other sessions are signed out |
+
+All three need a customer session and the CSRF header. The email address cannot be changed.
+
+Errors:
+
+| Status | Code | When |
+|---|---|---|
+| 400 | `VALIDATION_ERROR` | A field breaks its rule (issue paths such as `phone.number`, `newPassword`) |
+| 400 | `CURRENT_PASSWORD_INVALID` | Wrong current password (counts towards the account lockout) |
+| 409 | `PHONE_TAKEN` | Another account uses this phone number |
+| 409 | `PHONE_CHANGE_NOT_ALLOWED` | The account signs in with its phone number |
+| 409 | `PASSWORD_NOT_SET` | Google- or phone-only account (no password to change) |
+| 429 | `TOO_MANY_REQUESTS` | 5 wrong current passwords per 15 minutes per IP |

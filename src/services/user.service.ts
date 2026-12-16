@@ -25,7 +25,7 @@ export interface AdminUserResponse {
 
 const STAFF_ROLES: UserRole[] = ['staff', 'admin']
 /** Upper bound for one listing (the Admin pages through the list itself). */
-const LIST_LIMIT = 5000
+export const LIST_LIMIT = 5000
 
 interface LeanUser {
   _id: { toString(): string }
@@ -60,14 +60,26 @@ function toAdminUser(u: LeanUser): AdminUserResponse {
  * Customers: every account with the `customer` role and no staff/admin role
  * (newest first). Staff: accounts with a staff or admin role.
  */
-export async function listAdminUsers(kind: 'customers' | 'staff'): Promise<AdminUserResponse[]> {
+/**
+ * Admin › Users, newest first. Without `page`/`limit` the newest LIST_LIMIT
+ * accounts (the Users page's list); `pagination.total` tells whether there are more.
+ */
+export async function listAdminUsers(
+  kind: 'customers' | 'staff',
+  page = 1,
+  limit = LIST_LIMIT
+): Promise<{ data: AdminUserResponse[]; pagination: { page: number; limit: number; total: number; totalPages: number } }> {
   const filter = kind === 'customers' ? { roles: { $in: ['customer' as UserRole], $nin: STAFF_ROLES } } : { roles: { $in: STAFF_ROLES } }
-  const docs = await User.find(filter)
-    .select('firstName lastName email phone roles status providers createdAt lastLoginAt')
-    .sort({ createdAt: -1 })
-    .limit(LIST_LIMIT)
-    .lean<LeanUser[]>()
-  return docs.map(toAdminUser)
+  const [docs, total] = await Promise.all([
+    User.find(filter)
+      .select('firstName lastName email phone roles status providers createdAt lastLoginAt')
+      .sort({ createdAt: -1, _id: -1 })
+      .skip((page - 1) * limit)
+      .limit(limit)
+      .lean<LeanUser[]>(),
+    User.countDocuments(filter),
+  ])
+  return { data: docs.map(toAdminUser), pagination: { page, limit, total, totalPages: Math.max(1, Math.ceil(total / limit)) } }
 }
 
 /**

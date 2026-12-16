@@ -35,6 +35,7 @@ import type {
   imageOrderSchema,
   imageReferenceSchema,
   updateProfileSchema,
+  changePasswordSchema,
   updateSettingSchema,
   userListQuerySchema,
   wishlistItemSchema,
@@ -71,6 +72,7 @@ export type RegisterRequest = z.infer<typeof registerSchema>
 export type LoginRequest = z.infer<typeof loginSchema>
 export type FirebaseSignInRequest = z.infer<typeof firebaseSignInSchema>
 export type UpdateProfileRequest = z.infer<typeof updateProfileSchema>
+export type ChangePasswordRequest = z.infer<typeof changePasswordSchema>
 export type AdminUpdateUserRequest = z.infer<typeof adminUpdateUserSchema>
 export type UserListQuery = z.infer<typeof userListQuerySchema>
 export type CreateAddressRequest = z.infer<typeof createAddressSchema>

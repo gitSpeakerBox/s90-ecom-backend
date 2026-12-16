@@ -34,6 +34,8 @@ export const couponSchema = new Schema<CouponDoc>(
     endsAt: { type: Date },
     usageLimit: { type: Number, min: 1, validate: wholeNumber },
     usedCount: { type: Number, required: true, default: 0, min: 0, validate: wholeNumber },
+    // Uses held by unpaid orders; changed only by atomic $inc (see couponRedemption.service.ts).
+    reservedCount: { type: Number, default: 0, min: 0, validate: wholeNumber },
     perCustomerLimit: { type: Number, min: 1, validate: wholeNumber },
     isActive: { type: Boolean, required: true, default: true },
   },
@@ -52,7 +54,7 @@ couponSchema.pre('validate', function () {
   if (!promotion && !this.code) this.invalidate('code', 'a coupon needs a code or a name and product type')
   if (promotion) {
     if (!this.name) this.invalidate('name', 'is required')
-    if (!types.length) this.invalidate('productTypes', 'choose Jerseys, Shoes or both')
+    if (!types.length) this.invalidate('productTypes', 'choose at least one product type (Jerseys, Shoes, Clothes)')
     // Checked when the discount is set or changed (an older flat coupon can still be switched on / off).
     const discountChanged = this.isNew || this.isModified('discountType') || this.isModified('value') || this.isModified('minSubtotal')
     if (this.discountType === 'fixed' && discountChanged) {

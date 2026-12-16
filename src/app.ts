@@ -4,6 +4,7 @@ import express, { type Express } from 'express'
 import helmet from 'helmet'
 import morgan from 'morgan'
 import type { AppConfig } from './config/env.js'
+import { createCompression } from './middleware/compression.js'
 import { createErrorHandler } from './middleware/errorHandler.js'
 import { notFound } from './middleware/notFound.js'
 import { originCheck } from './middleware/originCheck.js'
@@ -33,6 +34,9 @@ export function createApp(config: AppConfig): Express {
       credentials: true,
     })
   )
+
+  // Brotli / gzip for JSON and text responses of 1 KB or more (routes and error handler; see middleware/compression.ts).
+  app.use(createCompression())
 
   // JSON bodies only, with a size limit (images will be uploaded to Cloudinary, not through JSON).
   app.use(express.json({ limit: '1mb' }))

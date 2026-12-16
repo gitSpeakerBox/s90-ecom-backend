@@ -56,6 +56,9 @@ userSchema.pre('validate', function () {
   if (this.providers.some((p) => p.provider === 'google' && !p.providerUserId)) {
     this.invalidate('providers', 'a Google provider needs its providerUserId')
   }
+  if (this.providers.some((p) => p.provider === 'apple' && !p.providerUserId)) {
+    this.invalidate('providers', 'an Apple provider needs its providerUserId')
+  }
   if (new Set(this.providers.map((p) => p.provider)).size !== this.providers.length) {
     this.invalidate('providers', 'each sign-in provider can be linked once')
   }

@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { JERSEY_SIZE_TYPES, LIMITS, PRODUCT_STATUSES, PRODUCT_TYPES, sizeProblem } from '../types/enums.js'
+import { JERSEY_SIZE_TYPES, LIMITS, PRODUCT_STATUSES, PRODUCT_TYPES, sizeProblem, type ProductType } from '../types/enums.js'
 import {
   ALWAYS_REFINE,
   NOT_EMPTY,
@@ -64,7 +64,7 @@ export const productAttributesInputSchema = z.object({
 
 const productFields = z.object({
   type: z.enum(PRODUCT_TYPES),
-  /** Jerseys: men's, women's or kids' sizes (required for a new jersey; not used by shoes). */
+  /** Jerseys: men's, women's or kids' sizes (required for a new jersey; not used by shoes or clothes). */
   sizeType: z.enum(JERSEY_SIZE_TYPES).optional(),
   status: z.enum(PRODUCT_STATUSES).default('draft'),
   slug: slugSchema,
@@ -93,12 +93,12 @@ const productFields = z.object({
  */
 function productRules(input: unknown, ctx: z.RefinementCtx): void {
   const p = input as Record<string, unknown>
-  const type = p.type === 'jersey' || p.type === 'shoe' ? p.type : undefined
+  const type = (PRODUCT_TYPES as readonly unknown[]).includes(p.type) ? (p.type as ProductType) : undefined
   const variants = Array.isArray(p.variants) ? (p.variants as { size?: unknown; isAvailable?: unknown }[]) : undefined
   const sizeType = typeof p.sizeType === 'string' ? (p.sizeType as (typeof JERSEY_SIZE_TYPES)[number]) : undefined
-  if (type === 'shoe' && sizeType) ctx.addIssue({ code: 'custom', path: ['sizeType'], message: 'is only used for jerseys' })
+  if ((type === 'shoe' || type === 'clothes') && sizeType) ctx.addIssue({ code: 'custom', path: ['sizeType'], message: 'is only used for jerseys' })
   // Jersey sizes are checked here when the size type is sent (otherwise by the model, against the stored one).
-  if (type && variants && (type === 'shoe' || sizeType)) {
+  if (type && variants && (type === 'shoe' || type === 'clothes' || (type === 'jersey' && sizeType))) {
     const seen = new Set<string>()
     variants.forEach((v, i) => {
       if (typeof v?.size !== 'string') return
@@ -117,8 +117,8 @@ function productRules(input: unknown, ctx: z.RefinementCtx): void {
     for (const key of PAID_OPTION_KEYS) {
       const option = options[key]
       if (option?.enabled !== true) continue
-      if (type === 'shoe') ctx.addIssue({ code: 'custom', path: ['customization', key, 'enabled'], message: 'is only available for jerseys' })
-      else if (!(typeof option.price === 'number' && option.price > 0)) {
+      if (type === 'shoe' || type === 'clothes') ctx.addIssue({ code: 'custom', path: ['customization', key, 'enabled'], message: 'is only available for jerseys' })
+      else if (type === 'jersey' && !(typeof option.price === 'number' && option.price > 0)) {
         ctx.addIssue({ code: 'custom', path: ['customization', key, 'price'], message: 'must be greater than 0 when enabled' })
       }
     }
@@ -221,6 +221,9 @@ export const productListQuerySchema = paginationQuerySchema
     view: z.enum(['card', 'full']).default('card'),
   })
   .superRefine(priceRange, ALWAYS_REFINE)
+
+/** GET /products/filters — the filter drawer's options and counts for one product type. */
+export const productFilterOptionsQuerySchema = z.object({ type: z.enum(PRODUCT_TYPES) })
 
 /** GET /admin/products — every status, newest first by default. */
 export const adminProductListQuerySchema = paginationQuerySchema

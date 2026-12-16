@@ -2,17 +2,20 @@ import type { Types } from 'mongoose'
 import { Order } from '../models/order.model.js'
 import type { OrderDoc } from '../types/documents.js'
 import type { PaginatedResponse } from '../types/dto/responses.js'
-import { ORDER_NUMBER_PATTERN } from '../types/enums.js'
+import { BASE_CURRENCY, ORDER_NUMBER_PATTERN } from '../types/enums.js'
 import { AppError } from '../utils/AppError.js'
+import { sizedImageUrl } from '../utils/imageUrl.js'
 
 /**
  * Customer-owned data. Every query is scoped to the signed-in user taken from
  * the server-side session — never to an ID or email sent by the browser — so
  * one customer can never read another customer's orders.
  *
- * A customer's orders are the orders linked to their account (`userId`) plus
- * the not-yet-linked orders placed for their email address (`userId: null`,
- * e.g. an Admin Manual Order created before the customer registered). Orders
+ * A customer's orders are the orders linked to their account (`userId`). Only
+ * when the account's email address is VERIFIED (e.g. by Google) do the
+ * not-yet-linked orders placed for that address (`userId: null`, guest
+ * checkouts, Admin Manual Orders) count as theirs too. An unverified address
+ * never reveals guest orders: anyone can type any email at sign-up. Orders
  * linked to a different account are never matched by email.
  */
 
@@ -20,21 +23,34 @@ import { AppError } from '../utils/AppError.js'
 export interface OrderOwner {
   _id: Types.ObjectId
   email?: string | null
+  /** Set when the email address was verified; guest orders match by email only then. */
+  emailVerifiedAt?: Date | null
 }
 
-/** Orders belonging to this customer (see above). Emails are stored lower-cased on both sides. */
-function customerOrderFilter(owner: OrderOwner) {
+/** The owner's email, only when it is verified (lower-cased like the stored order emails). */
+function verifiedEmailOf(owner: OrderOwner): string | null {
   const email = owner.email?.trim().toLowerCase()
-  return email ? { $or: [{ userId: owner._id }, { userId: null, 'contact.email': email }] } : { userId: owner._id }
+  return email && owner.emailVerifiedAt ? email : null
 }
 
 /**
- * Links the not-yet-linked orders placed for this customer's email to their
- * account (on registration and sign-in), so they stay theirs. Only orders with
- * no account are touched; returns how many were linked.
+ * Orders belonging to this customer (see above). `$type` repeats the partial
+ * filter of the `customer_orders` index so MongoDB can use it (without it the
+ * query planner falls back to a collection scan).
+ */
+function customerOrderFilter(owner: OrderOwner) {
+  const byAccount = { userId: { $eq: owner._id, $type: 'objectId' as const } }
+  const email = verifiedEmailOf(owner)
+  return email ? { $or: [byAccount, { userId: null, 'contact.email': email }] } : byAccount
+}
+
+/**
+ * Links the not-yet-linked orders placed for this customer's VERIFIED email to
+ * their account, so they stay theirs. Only orders with no account are touched;
+ * returns how many were linked (0 when the email is not verified).
  */
 export async function claimOrdersByEmail(owner: OrderOwner): Promise<number> {
-  const email = owner.email?.trim().toLowerCase()
+  const email = verifiedEmailOf(owner)
   if (!email) return 0
   const res = await Order.updateMany({ userId: null, 'contact.email': email }, { $set: { userId: owner._id } })
   return res.modifiedCount
@@ -61,6 +77,10 @@ function toCustomerOrder(order: LeanOrder): CustomerOrderResponse {
   void notes
   void userId
   const json = JSON.parse(JSON.stringify(rest)) as Omit<CustomerOrderResponse, 'id' | 'statusHistory'>
+  // Order line pictures at thumbnail size (the stored URL is unchanged).
+  for (const item of json.items) if (item.image) item.image = sizedImageUrl(item.image, 'thumb')
+  // Qatar orders are shown in QAR only (older orders may hold the browser's currency choice).
+  if (order.shippingAddress?.countryCode === 'QA') Object.assign(json, { displayCurrency: BASE_CURRENCY, exchangeRate: 1 })
   return {
     id: String(_id),
     ...json,

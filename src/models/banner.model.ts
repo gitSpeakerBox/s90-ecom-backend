@@ -1,12 +1,14 @@
 import { model, Schema, type HydratedDocument, type Model } from 'mongoose'
 import type { BannerContentDoc, BannerDoc } from '../types/documents.js'
-import { BANNER_KINDS, BANNER_PLACEMENTS, PLACEMENTS_BY_KIND } from '../types/enums.js'
+import { BANNER_KINDS, BANNER_PLACEMENTS, heroRuleOf, PLACEMENTS_BY_KIND } from '../types/enums.js'
 import { toJSONPlugin } from './plugins/toJSON.js'
 import { baseSchemaOptions, imageSchema, LINK_PATTERN, partialLocalizedTextSchema } from './shared.js'
 
 /**
  * Banner — hero banners (full-width sliders) and sub banners (category strips
  * and cards). A banner links to a category (preferred) or to a path / URL.
+ * Home hero banners (`home-*`) need neither: their placement stores the product
+ * type they represent, and they open that type's page.
  */
 
 const contentSchema = new Schema<BannerContentDoc>(
@@ -37,7 +39,10 @@ bannerSchema.pre('validate', function () {
   if (this.kind && this.placement && !PLACEMENTS_BY_KIND[this.kind].includes(this.placement)) {
     this.invalidate('placement', `"${this.placement}" is not a ${this.kind} banner placement (${PLACEMENTS_BY_KIND[this.kind].join(', ')})`)
   }
-  if (!this.categoryId && !this.link) this.invalidate('link', 'a banner needs a category or a link')
+  // Category / product-type checks of hero banners are made by the banner service
+  // (on create and when the placement or category changes), so existing records stay valid.
+  const homeHero = this.kind === 'hero' && heroRuleOf(this.placement)?.section === 'home'
+  if (!homeHero && !this.categoryId && !this.link) this.invalidate('link', 'a banner needs a category or a link')
 })
 
 // Storefront query: active banners of a placement in display order.

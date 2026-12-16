@@ -1,6 +1,7 @@
 import { Setting } from '../models/setting.model.js'
-import type { SettingKey } from '../types/enums.js'
+import { BASE_CURRENCY, type SettingKey } from '../types/enums.js'
 import { AppError } from '../utils/AppError.js'
+import { roundMoney } from '../utils/money.js'
 import {
   FREE_SHIPPING_MIN_QUANTITY,
   KNOWN_CURRENCIES,
@@ -138,6 +139,38 @@ export async function shippingFor(countryCode: string, totalQuantity: number): P
       deliveryDays: rate.deliveryDays ?? null,
     },
   }
+}
+
+/** Shipping and display currency of an order, from one read of the saved shipping settings. */
+export interface OrderShipping {
+  /** Shipping charge in QAR (the order's currency); 0 when free shipping applies. */
+  fee: number
+  /** Currency the customer sees for this delivery country (never chosen by the browser). */
+  displayCurrency: string
+  /** Units of `displayCurrency` per 1 QAR at the time of the order. */
+  exchangeRate: number
+}
+
+/** Qatar is the store's home country: its customers always see QAR. */
+const HOME_COUNTRY = 'QA'
+
+/**
+ * Shipping for an order (checkout and Admin › Manual Order) from the saved
+ * Admin › Settings › Shipping & Delivery charges — the same rule as the checkout
+ * quote (shippingFor) — converted to QAR, plus the delivery country's currency.
+ * The display currency comes from the shipping country only: Qatar is always QAR.
+ */
+export async function shippingForOrder(countryCode: string, totalQuantity: number): Promise<OrderShipping> {
+  const code = countryCode.toUpperCase()
+  const { value } = await getSetting('shipping')
+  const rate = value?.rates.find((r) => r.countryCode === code && r.isActive)
+  if (!rate) throw new AppError(422, 'SHIPPING_UNAVAILABLE', 'Shipping to this country is not available. Enable it in Settings › Shipping & Delivery.')
+  const minQuantity = value?.freeShippingMinQuantity ?? FREE_SHIPPING_MIN_QUANTITY
+  const inBase = rate.currency === BASE_CURRENCY || !(rate.exchangeRate > 0)
+  // exchangeRate = units of the country's currency per 1 QAR.
+  const fee = totalQuantity >= minQuantity ? 0 : roundMoney(inBase ? rate.fee : rate.fee / rate.exchangeRate)
+  if (code === HOME_COUNTRY || inBase) return { fee, displayCurrency: BASE_CURRENCY, exchangeRate: 1 }
+  return { fee, displayCurrency: rate.currency, exchangeRate: rate.exchangeRate }
 }
 
 /** Currencies offered in the Admin form (selecting one pre-fills its symbol, rate and decimals). */

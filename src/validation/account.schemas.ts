@@ -37,7 +37,7 @@ export const loginSchema = z.object({
 })
 
 /**
- * Google / phone sign-in: the Firebase ID token, plus what a follow-up step may
+ * Google / Apple / phone sign-in: the Firebase ID token, plus what a follow-up step may
  * add (the dial code and name of a new phone account, or the password of an
  * existing account to link). Unknown fields are stripped.
  */
@@ -62,6 +62,14 @@ export const updateProfileSchema = z
   })
   .partial()
   .refine((v) => Object.keys(v).length > 0, 'send at least one field')
+
+/** POST /account/password — the current password (checked) and the new one (customer password rules). */
+export const changePasswordSchema = z
+  .strictObject({
+    currentPassword: z.string().min(1, 'is required').max(128),
+    newPassword: passwordSchema,
+  })
+  .refine((v) => v.newPassword !== v.currentPassword, { path: ['newPassword'], message: 'must be different from your current password' })
 
 /** Admin › Users: roles and block / unblock. */
 export const adminUpdateUserSchema = z

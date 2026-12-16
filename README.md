@@ -1,6 +1,6 @@
-# S90 SPORT — Backend API
+# S90 Stores — Backend API
 
-Node.js + Express + TypeScript API for the S90 SPORT store, backed by MongoDB
+Node.js + Express + TypeScript API for S90 Stores, backed by MongoDB
 Atlas (Mongoose) and validated with Zod.
 
 **Status: Step 4 — product management.** Foundation (configuration, database
@@ -22,10 +22,10 @@ banner, order and customer endpoints and payments are not implemented yet.
 ```bash
 cd s90ecom-backend
 npm install
-cp .env.example .env        # Windows: copy .env.example .env
 ```
 
-Edit `.env` (see [Environment variables](#environment-variables)), then:
+Configuration lives in the existing `s90ecom-backend/.env` file (git-ignored). Edit it
+directly (see [Environment variables](#environment-variables)); no other env files are used. Then:
 
 ```bash
 npm run dev                 # starts http://localhost:4000 with auto-reload
@@ -84,14 +84,16 @@ platform) take precedence over `.env`.
 | `COOKIE_SECURE` | no (default `true` in production) | Secure flag of the session cookies; cannot be `false` in production |
 | `TRUST_PROXY` | no (default `0`) | Number of reverse proxies / load balancers in front of the API (correct client IPs for rate limiting) |
 | `CLOUDINARY_CLOUD_NAME` | for image uploads | Cloudinary account (Dashboard → API Keys). Set all three or none; without them image endpoints answer 503 |
-| `CLOUDINARY_API_KEY` | no | 〃 |
+| `CLOUDINARY_API_KEY` | 〃 | 〃 |
 | `CLOUDINARY_API_SECRET` | 〃 | 〃 — server-side only, never sent to the browser |
 | `CLOUDINARY_FOLDER` | no (default `s90sport`) | Media-library folder; product images go to `<folder>/products` |
+| `FIREBASE_PROJECT_ID` | for Google / phone sign-in | Firebase project whose ID tokens are accepted (public value, must match the frontend's `VITE_FIREBASE_PROJECT_ID`). Unset: those sign-ins answer 503 |
+| `FIREBASE_AUTH_EMULATOR_HOST` | no (development only) | `host:port` of the Firebase Auth emulator; requires `FIREBASE_PROJECT_ID`; refused in production |
 
 Authentication uses server-side sessions (random tokens, stored hashed), so no signing secret is needed.
-`JWT_SECRET` from earlier versions of `.env.example` is no longer used and can be removed.
+`JWT_SECRET` from earlier versions is no longer used and can be removed from `.env` if present.
 
-`.env` is git-ignored. Never commit real credentials; only `.env.example` (names, no values) is tracked.
+`.env` is git-ignored. Never commit real credentials; the table above is the reference list of variable names.
 
 ## MongoDB Atlas setup
 
@@ -143,7 +145,7 @@ s90ecom-backend/
 │       └── logger.ts         # minimal application logger
 ├── docs/                     # AUTH-API.md, PRODUCTS-API.md
 ├── postman/                  # Postman collections, environment template, image fixtures, latest runs
-├── .env.example              # variable names (no values)
+├── .env                      # local configuration (git-ignored)
 ├── tsconfig.json             # strict TypeScript (NodeNext ESM)
 ├── tsconfig.build.json       # production build
 └── package.json

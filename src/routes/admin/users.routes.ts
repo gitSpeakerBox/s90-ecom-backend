@@ -1,11 +1,16 @@
 import { Router } from 'express'
 import { z } from 'zod'
 import type { AuthMiddleware } from '../../middleware/auth.js'
-import { listAdminUsers, setCustomerStatus } from '../../services/user.service.js'
+import { LIST_LIMIT, listAdminUsers, setCustomerStatus } from '../../services/user.service.js'
 import { USER_STATUSES } from '../../types/enums.js'
 import { param } from './products.routes.js'
 
-const listQuerySchema = z.object({ kind: z.enum(['customers', 'staff']).default('customers') })
+const listQuerySchema = z.object({
+  kind: z.enum(['customers', 'staff']).default('customers'),
+  // Optional paging (the Users page loads the default list without it).
+  page: z.coerce.number().int().min(1).default(1),
+  limit: z.coerce.number().int().min(1).max(LIST_LIMIT).default(LIST_LIMIT),
+})
 const statusBodySchema = z.object({ status: z.enum(USER_STATUSES) }).strict()
 
 /**
@@ -17,8 +22,8 @@ export function createAdminUsersRouter(auth: AuthMiddleware): Router {
   const router = Router()
 
   router.get('/', auth.requirePermission('customers:read'), async (req, res) => {
-    const { kind } = listQuerySchema.parse(req.query)
-    res.set('Cache-Control', 'no-store').json({ data: await listAdminUsers(kind) })
+    const { kind, page, limit } = listQuerySchema.parse(req.query)
+    res.set('Cache-Control', 'no-store').json(await listAdminUsers(kind, page, limit))
   })
 
   router.patch('/:id/status', auth.requirePermission('users:manage'), async (req, res) => {

@@ -15,8 +15,10 @@ import type {
   ProductDetailResponse,
   ProductResponse,
 } from '../types/dto/responses.js'
-import { LIMITS, type ProductStatus, type ProductType } from '../types/enums.js'
+import { CLOTHES_SIZES, LIMITS, type ProductStatus, type ProductType } from '../types/enums.js'
 import { AppError } from '../utils/AppError.js'
+import { cached } from '../utils/cache.js'
+import { sizedImage, sizedImageUrl } from '../utils/imageUrl.js'
 import { duplicateKeyFields, isDuplicateKeyError } from '../utils/mongoErrors.js'
 import { assertValidImages, destroyQuietly, uploadAll, type ImageStorage, type UploadFile } from './imageStorage.js'
 
@@ -66,7 +68,8 @@ function toBadgeSummary(badge: Lean<BadgeDoc>): BadgeSummary {
     id: String(badge._id),
     type: badge.type,
     name: badge.name,
-    ...(badge.image ? { image: badge.image } : {}),
+    // Storefront delivery size (the stored original is unchanged).
+    ...(badge.image ? { image: sizedImage(badge.image, 'thumb') } : {}),
     price: badge.price,
     style: badge.style,
   })
@@ -96,7 +99,7 @@ function toCard(p: Omit<PopulatedProduct, 'categoryIds'>): ProductCardResponse {
   if (p.team) card.team = p.team
   if (p.brand) card.brand = p.brand
   if (p.originalPrice !== undefined && p.originalPrice !== null) card.originalPrice = p.originalPrice
-  if (p.images[0]) card.image = p.images[0].url
+  if (p.images[0]) card.image = sizedImageUrl(p.images[0].url, 'card')
   return card
 }
 
@@ -131,7 +134,9 @@ function storefrontCustomization(type: ProductType, c: Partial<ProductCustomizat
 function toDetail(p: PopulatedProduct): ProductDetailResponse {
   const { badgeIds, categoryIds, ...rest } = p
   return {
-    ...withId<Omit<ProductResponse, 'categoryIds' | 'badgeIds'>>(Object.assign({ ...rest }, { customization: storefrontCustomization(p.type, p.customization) })),
+    ...withId<Omit<ProductResponse, 'categoryIds' | 'badgeIds'>>(
+      Object.assign({ ...rest }, { customization: storefrontCustomization(p.type, p.customization), images: p.images.map((image) => sizedImage(image, 'detail')) })
+    ),
     categories: categoryIds.map(toCategorySummary),
     badges: badgeIds.map(toBadgeSummary),
   }
@@ -155,6 +160,7 @@ const SORTS: Record<ProductListQuery['sort'], Record<string, SortOrder>> = {
 
 /** The category and all its sub-categories (storefront: active ones only). Empty when the category does not exist. */
 async function categoryWithDescendants(idOrSlug: string, activeOnly: boolean): Promise<Types.ObjectId[]> {
+  if (activeOnly) return activeCategoryWithDescendants(idOrSlug)
   const byId = Types.ObjectId.isValid(idOrSlug) && /^[a-f\d]{24}$/i.test(idOrSlug)
   const root = await Category.findOne({ ...(byId ? { _id: idOrSlug } : { slug: idOrSlug }), ...(activeOnly ? { isActive: true } : {}) })
     .select('_id type')
@@ -204,12 +210,60 @@ async function buildFilter(query: ProductListQuery | AdminProductListQuery, stor
   return and.length ? { $and: and } : {}
 }
 
+/* ───────────── Storefront lookups (categories and badges, cached) ───────────── */
+
+const LOOKUP_TTL_MS = 60_000
+type LookupCategory = Lean<CategoryDoc>
+type LookupBadge = Lean<BadgeDoc>
+
+/**
+ * Every active category and badge, kept for a minute (and cleared on any Admin
+ * change to the catalogue, see utils/cache.ts). Storefront product queries use
+ * them instead of populate() and category look-ups — one database round trip
+ * per listing instead of two to four.
+ */
+function activeCategories(): Promise<Map<string, LookupCategory>> {
+  return cached('lookup:active-categories', LOOKUP_TTL_MS, async () => {
+    const docs = await Category.find({ isActive: true }).select('slug name type parentId').lean<LookupCategory[]>()
+    return new Map(docs.map((c) => [String(c._id), c]))
+  })
+}
+
+function activeBadges(): Promise<Map<string, LookupBadge>> {
+  return cached('lookup:active-badges', LOOKUP_TTL_MS, async () => {
+    const docs = await Badge.find({ isActive: true }).select('type name image price style').lean<LookupBadge[]>()
+    return new Map(docs.map((b) => [String(b._id), b]))
+  })
+}
+
+/** Same result as categoryWithDescendants(…, true), from the cached active categories. */
+async function activeCategoryWithDescendants(idOrSlug: string): Promise<Types.ObjectId[]> {
+  const all = [...(await activeCategories()).values()]
+  const byId = Types.ObjectId.isValid(idOrSlug) && /^[a-f\d]{24}$/i.test(idOrSlug)
+  const root = all.find((c) => (byId ? String(c._id) === idOrSlug.toLowerCase() : c.slug === idOrSlug))
+  if (!root) return []
+  const ids = [root._id]
+  for (let i = 0; i < ids.length; i++) {
+    const parent = String(ids[i])
+    for (const c of all) {
+      if (c.type === root.type && c.parentId && String(c.parentId) === parent && !ids.some((id) => id.equals(c._id))) ids.push(c._id)
+    }
+  }
+  return ids
+}
+
+/** Like populate() with the active-only matches: references kept in their order, inactive / missing ones left out. */
+async function withActiveReferences<T extends { badgeIds?: Types.ObjectId[]; categoryIds?: Types.ObjectId[] }>(
+  products: T[]
+): Promise<(Omit<T, 'badgeIds' | 'categoryIds'> & { badgeIds: LookupBadge[]; categoryIds: LookupCategory[] })[]> {
+  const [categories, badges] = await Promise.all([activeCategories(), activeBadges()])
+  const pick = <V>(ids: Types.ObjectId[] | undefined, from: Map<string, V>) => (ids ?? []).flatMap((id) => from.get(String(id)) ?? [])
+  return products.map((p) => ({ ...p, badgeIds: pick(p.badgeIds, badges), categoryIds: pick(p.categoryIds, categories) }))
+}
+
 function pagination(page: number, limit: number, total: number): PaginatedResponse<never>['pagination'] {
   return { page, limit, total, totalPages: Math.ceil(total / limit) }
 }
-
-const ACTIVE_BADGES = { path: 'badgeIds', match: { isActive: true }, select: 'type name image price style' } as const
-const ACTIVE_CATEGORIES = { path: 'categoryIds', match: { isActive: true }, select: 'slug name type' } as const
 
 export async function listStorefrontProducts(query: ProductListQuery): Promise<PaginatedResponse<ProductCardResponse | ProductDetailResponse>> {
   const filter = await buildFilter(query, true)
@@ -220,12 +274,10 @@ export async function listStorefrontProducts(query: ProductListQuery): Promise<P
         .sort(SORTS[query.sort])
         .skip((query.page - 1) * query.limit)
         .limit(query.limit)
-        .populate(ACTIVE_CATEGORIES)
-        .populate(ACTIVE_BADGES)
-        .lean<PopulatedProduct[]>(),
+        .lean<Lean<ProductDoc>[]>(),
       Product.countDocuments(filter),
     ])
-    return { data: items.map(toDetail), pagination: pagination(query.page, query.limit, total) }
+    return { data: (await withActiveReferences(items)).map(toDetail), pagination: pagination(query.page, query.limit, total) }
   }
   const [items, total] = await Promise.all([
     Product.find(filter)
@@ -233,11 +285,117 @@ export async function listStorefrontProducts(query: ProductListQuery): Promise<P
       .skip((query.page - 1) * query.limit)
       .limit(query.limit)
       .select('-description -features -attributes -customization')
-      .populate(ACTIVE_BADGES)
-      .lean<Omit<PopulatedProduct, 'categoryIds'>[]>(),
+      .lean<Lean<ProductDoc>[]>(),
     Product.countDocuments(filter),
   ])
-  return { data: items.map(toCard), pagination: pagination(query.page, query.limit, total) }
+  return { data: (await withActiveReferences(items)).map(toCard), pagination: pagination(query.page, query.limit, total) }
+}
+
+/* ───────────── Filter options (facets) ───────────── */
+
+export interface FacetOption {
+  value: string
+  count: number
+}
+
+export interface ProductFacets {
+  type: ProductType
+  /** Products of this type a customer can see. */
+  total: number
+  /** Each filter section's options with the number of matching products. */
+  options: Record<'team' | 'brand' | 'season' | 'type' | 'size' | 'color', FacetOption[]>
+  /** Lowest and highest price (QAR), or null when there are no products. */
+  price: { min: number; max: number } | null
+}
+
+/**
+ * The storefront filter drawer's fixed options (season, shoe type, sizes, colours —
+ * the same lists as the storefront's filterConfig.ts). Teams and brands come
+ * from the products themselves.
+ */
+const FACET_CANDIDATES: Record<ProductType, { season: string[]; type: string[]; size: string[]; color: string[] }> = {
+  jersey: {
+    season: ['24/25', 'retro'],
+    type: [],
+    size: ['XS', 'S', 'M', 'L', 'XL', 'XXL'],
+    color: ['white', 'navy', 'red', 'pink', 'yellow', 'blue', 'black', 'gray'],
+  },
+  shoe: {
+    season: [],
+    type: ['casual', 'formal', 'sneakers', 'loafers'],
+    size: ['39', '40', '41', '42', '43', '44', '45'],
+    color: ['black', 'white', 'brown', 'tan', 'grey', 'blue', 'beige', 'red'],
+  },
+  // Clothes: no seasons or style types; colours come from the products' own colour family (see below).
+  clothes: {
+    season: [],
+    type: [],
+    size: [...CLOTHES_SIZES],
+    color: [],
+  },
+}
+
+type FacetProduct = Pick<Lean<ProductDoc>, '_id' | 'sku' | 'team' | 'brand' | 'price' | 'categoryIds'> & {
+  name: { en: string }
+  description?: { en?: string }
+  attributes?: { color?: string; colorFamily?: string }
+  variants: { size: string; isAvailable: boolean }[]
+}
+
+/**
+ * GET /api/products/filters?type= — the filter drawer's options and counts for
+ * one product type, computed here instead of downloading every product to the
+ * browser. Counts follow the drawer's matching rules (filterConfig.ts): a team /
+ * brand / colour / shoe type matches when the product's field — or its name —
+ * contains the option; seasons match the name, description or SKU ("retro":
+ * a "Retro" main category or a year "19…"); sizes count available sizes only.
+ */
+export async function storefrontFilterOptions(type: ProductType): Promise<ProductFacets> {
+  const [products, categories] = await Promise.all([
+    Product.find({ status: 'active', 'variants.isAvailable': true, type })
+      .select('name.en description.en sku team brand price categoryIds attributes.color attributes.colorFamily variants.size variants.isAvailable')
+      .lean<FacetProduct[]>(),
+    activeCategories(),
+  ])
+  const categoryNames = new Map([...categories.values()].filter((c) => c.type === type).map((c) => [String(c._id), c.name.en.toLowerCase()]))
+  const candidates = FACET_CANDIDATES[type]
+
+  const rows = products.map((p) => {
+    const cats = (p.categoryIds ?? []).map((id) => categoryNames.get(String(id))).filter((n): n is string => n !== undefined)
+    const name = p.name.en.toLowerCase()
+    return {
+      name,
+      team: (type === 'jersey' ? p.team || p.brand || '' : '').toLowerCase(),
+      brand: (type === 'shoe' || type === 'clothes' ? p.brand || p.team || '' : '').toLowerCase(),
+      text: `${p.name.en} ${p.description?.en ?? ''} ${p.sku}`.toLowerCase(),
+      primaryCategory: cats[0] ?? '',
+      categories: cats,
+      color: (p.attributes?.color ?? '').toLowerCase(),
+      colorFamily: (p.attributes?.colorFamily ?? '').toLowerCase(),
+      sizes: new Set(p.variants.filter((v) => v.isAvailable).map((v) => v.size.toUpperCase())),
+      price: p.price,
+    }
+  })
+  type Row = (typeof rows)[number]
+  const count = (values: readonly string[], matches: (row: Row, value: string) => boolean): FacetOption[] =>
+    values.map((value) => ({ value, count: rows.filter((r) => matches(r, value.toLowerCase())).length }))
+  const distinct = (pick: (p: FacetProduct) => string | undefined) =>
+    [...new Set(products.map(pick).map((v) => v?.trim()).filter((v): v is string => Boolean(v)))].sort((a, b) => a.localeCompare(b))
+
+  const prices = rows.map((r) => r.price)
+  return {
+    type,
+    total: rows.length,
+    options: {
+      team: type === 'jersey' ? count(distinct((p) => p.team || p.brand), (r, v) => r.team.includes(v) || r.name.includes(v)) : [],
+      brand: type === 'shoe' || type === 'clothes' ? count(distinct((p) => p.brand || p.team), (r, v) => r.brand.includes(v) || r.name.includes(v)) : [],
+      season: count(candidates.season, (r, v) => (v === 'retro' ? r.primaryCategory.includes('retro') || r.text.includes('19') : r.text.includes(v))),
+      type: count(candidates.type, (r, v) => r.categories.some((c) => c.includes(v)) || r.name.includes(v)),
+      size: count(candidates.size, (r, v) => r.sizes.has(v.toUpperCase())),
+      color: count(type === 'clothes' ? distinct((p) => p.attributes?.colorFamily?.toLowerCase()) : candidates.color, (r, v) => r.color.includes(v) || r.colorFamily.includes(v)),
+    },
+    price: prices.length ? { min: Math.min(...prices), max: Math.max(...prices) } : null,
+  }
 }
 
 export async function listAdminProducts(query: AdminProductListQuery): Promise<PaginatedResponse<ProductResponse>> {
@@ -268,12 +426,10 @@ function lookupFilter(lookup: ProductLookup): QueryFilter<ProductDoc> | null {
 export async function getStorefrontProduct(lookup: ProductLookup): Promise<ProductDetailResponse> {
   const filter = lookupFilter(lookup)
   if (!filter) throw productNotFound()
-  const product = await Product.findOne({ ...filter, status: 'active', 'variants.isAvailable': true })
-    .populate(ACTIVE_CATEGORIES)
-    .populate(ACTIVE_BADGES)
-    .lean<PopulatedProduct>()
+  const product = await Product.findOne({ ...filter, status: 'active', 'variants.isAvailable': true }).lean<Lean<ProductDoc>>()
   if (!product) throw productNotFound()
-  return toDetail(product)
+  const [populated] = await withActiveReferences([product])
+  return toDetail(populated as PopulatedProduct)
 }
 
 async function loadProduct(id: string): Promise<ProductDocument> {

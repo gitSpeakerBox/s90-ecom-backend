@@ -1,22 +1,23 @@
 import { randomBytes } from 'node:crypto'
 import { Types } from 'mongoose'
-import { runInTransaction } from '../db/transaction.js'
+import { runInTransaction, usesTransactions } from '../db/transaction.js'
 import { Badge } from '../models/badge.model.js'
-import { Coupon } from '../models/coupon.model.js'
+import { CouponRedemption } from '../models/couponRedemption.model.js'
 import { nextOrderNumber } from '../models/counter.model.js'
 import { Order } from '../models/order.model.js'
 import { Payment } from '../models/payment.model.js'
 import { Product } from '../models/product.model.js'
 import { User } from '../models/user.model.js'
-import type { CouponDoc, OrderDoc, OrderItemDoc, ProductDoc } from '../types/documents.js'
+import type { OrderDoc, OrderItemDoc, ProductDoc } from '../types/documents.js'
 import type { CreateManualOrderRequest, OrderLineInput, UpdateOrderPaymentRequest, UpdateOrderStatusRequest } from '../types/dto/requests.js'
 import { BASE_CURRENCY, ORDER_NUMBER_PATTERN, PAYMENT_LINK_TTL_DAYS, type JerseyAddOn } from '../types/enums.js'
 import { AppError } from '../utils/AppError.js'
 import { roundMoney } from '../utils/money.js'
-import { redeemOrderCoupon, releaseOrderCoupon } from './couponRedemption.service.js'
+import { isDuplicateKeyError } from '../utils/mongoErrors.js'
+import { couponByCode, couponLines, evaluateCoupon, type ActivePromotion } from './coupon.service.js'
+import { redeemOrderCoupon, releaseOrderCoupon, reserveCouponUse, unreserveCouponUse } from './couponRedemption.service.js'
 import { priceCartLine, type LeanBadge } from './pricing.service.js'
-import { getSetting } from './setting.service.js'
-import { FREE_SHIPPING_MIN_QUANTITY } from '../validation/setting.schemas.js'
+import { shippingForOrder } from './setting.service.js'
 
 /**
  * Orders created in Admin › Orders › Manual Order, and their payment links.
@@ -68,36 +69,45 @@ function effectiveLinkStatus(link: NonNullable<OrderDoc['paymentLink']>): string
 
 /* ───────────── Pricing helpers ───────────── */
 
+const couponInvalid = (message: string) => new AppError(422, 'COUPON_INVALID', message, { field: 'couponCode' })
+
 /**
- * Shipping for the delivery country from the saved Admin › Settings › Shipping
- * & Delivery charges — the same rule as the checkout quote (shippingFor) — in QAR.
+ * The coupon typed in Admin › Manual Order, checked with the storefront's rules
+ * (coupon.service): active and in its dates, uses left (paid + reserved), the
+ * coupon's product types / category, and its minimum on the eligible lines.
+ * The discount applies to the eligible lines only. Errors keep the manual
+ * order form's code (COUPON_INVALID, field couponCode).
  */
-export async function shippingInBase(countryCode: string, totalQuantity: number): Promise<number> {
-  const { value } = await getSetting('shipping')
-  const rate = value?.rates.find((r) => r.countryCode === countryCode && r.isActive)
-  if (!rate) throw new AppError(422, 'SHIPPING_UNAVAILABLE', 'Shipping to this country is not available. Enable it in Settings › Shipping & Delivery.')
-  const minQuantity = value?.freeShippingMinQuantity ?? FREE_SHIPPING_MIN_QUANTITY
-  if (totalQuantity >= minQuantity) return 0
-  // exchangeRate = units of the country's currency per 1 QAR.
-  return roundMoney(rate.currency === BASE_CURRENCY ? rate.fee : rate.fee / rate.exchangeRate)
+async function manualOrderCoupon(code: string, items: readonly OrderItemDoc[], categoryIds: readonly string[][]): Promise<{ promotion: ActivePromotion; amount: number }> {
+  const found = await couponByCode(code)
+  if (!found.ok) throw couponInvalid(found.reason === 'missing' ? 'This coupon code doesn’t exist.' : 'This coupon is not available (switched off, outside its dates or fully used).')
+  const evaluation = evaluateCoupon(found.entry.coupon, couponLines(items, categoryIds))
+  if (evaluation.reason === 'no_eligible_items') throw couponInvalid('This coupon does not apply to the products in this order.')
+  if (evaluation.reason === 'below_minimum') {
+    throw couponInvalid(`The products this coupon applies to need a subtotal of at least QAR ${(found.entry.coupon.minSubtotal ?? 0).toFixed(2)}.`)
+  }
+  return { promotion: found.entry, amount: evaluation.discount }
 }
 
-/** Validates a coupon against the Coupon collection and returns its discount (QAR) on `subtotal`. */
-async function couponDiscount(code: string, subtotal: number, email: string): Promise<{ coupon: CouponDoc & { _id: Types.ObjectId }; amount: number }> {
-  const invalid = (message: string) => new AppError(422, 'COUPON_INVALID', message, { field: 'couponCode' })
-  const coupon = await Coupon.findOne({ code }).lean<CouponDoc & { _id: Types.ObjectId }>()
-  const now = Date.now()
-  if (!coupon || !coupon.isActive) throw invalid('This coupon code doesn’t exist.')
-  if ((coupon.startsAt && coupon.startsAt.getTime() > now) || (coupon.endsAt && coupon.endsAt.getTime() <= now)) throw invalid('This coupon is not valid today.')
-  if (coupon.usageLimit && coupon.usedCount >= coupon.usageLimit) throw invalid('This coupon has been fully used.')
-  if (coupon.minSubtotal && subtotal < coupon.minSubtotal) throw invalid(`This coupon needs a subtotal of at least QAR ${coupon.minSubtotal.toFixed(2)}.`)
-  if (coupon.perCustomerLimit) {
-    const used = await Order.countDocuments({ 'contact.email': email, 'discount.couponCode': code, status: { $ne: 'cancelled' } })
-    if (used >= coupon.perCustomerLimit) throw invalid('This customer has already used this coupon.')
-  }
-  let amount = coupon.discountType === 'percentage' ? (subtotal * coupon.value) / 100 : coupon.value
-  if (coupon.discountType === 'percentage' && coupon.maxDiscount) amount = Math.min(amount, coupon.maxDiscount)
-  return { coupon, amount: roundMoney(Math.min(amount, subtotal)) }
+/**
+ * One use per customer (as at checkout): the customer's account holds no
+ * reserved / used use of the coupon, and no other unpaid or paid order for
+ * this email used it.
+ */
+async function assertCustomerMayUseCoupon(couponId: Types.ObjectId, couponCode: string | undefined, email: string, customerId: Types.ObjectId | null): Promise<void> {
+  const [held, ordered] = await Promise.all([
+    customerId ? CouponRedemption.exists({ couponId, userId: customerId, holdsCoupon: true }) : Promise.resolve(null),
+    Order.exists({
+      'contact.email': email,
+      status: { $ne: 'cancelled' },
+      $or: [
+        { 'discount.couponId': couponId, 'discount.couponStatus': { $in: ['reserved', 'redeemed'] } },
+        // Orders saved before coupon statuses existed.
+        ...(couponCode ? [{ 'discount.couponCode': couponCode, 'discount.couponStatus': { $exists: false } }] : []),
+      ],
+    }),
+  ])
+  if (held || ordered) throw couponInvalid('This customer has already used this coupon (or has an unpaid order with it).')
 }
 
 /* ───────────── Payment link ───────────── */
@@ -177,75 +187,136 @@ export interface ManualOrderOptions {
 }
 
 export async function createManualOrder(input: CreateManualOrderRequest, options: ManualOrderOptions): Promise<AdminOrderResponse> {
-  const { items } = await priceOrderItems(input.items)
+  const { items, categoryIds } = await priceOrderItems(input.items)
 
   const subtotal = roundMoney(items.reduce((s, i) => s + i.lineTotal, 0))
   const units = items.reduce((s, i) => s + i.quantity, 0)
-  const countryCode = input.shippingAddress.countryCode
-  const shippingFee = await shippingInBase(countryCode, units)
-  const email = input.contact.email
-  const discount = input.couponCode ? await couponDiscount(input.couponCode, subtotal, email) : null
+  const shipping = await shippingForOrder(input.shippingAddress.countryCode, units)
+  const shippingFee = shipping.fee
+  const email = input.contact.email.trim().toLowerCase()
 
-  // A manual order for a registered customer appears in their account.
-  const customer = await User.findOne({ email, roles: 'customer' }, { _id: 1 }).lean<{ _id: Types.ObjectId }>()
+  // A manual order appears in a registered customer's account only when they verified this email.
+  const customer = await User.findOne({ email, roles: 'customer', emailVerifiedAt: { $ne: null } }, { _id: 1 }).lean<{ _id: Types.ObjectId }>()
+  const coupon = input.couponCode ? await manualOrderCoupon(input.couponCode, items, categoryIds) : null
+  if (coupon) await assertCustomerMayUseCoupon(coupon.promotion.coupon._id, coupon.promotion.coupon.code, email, customer?._id ?? null)
+
   const now = new Date()
   const paymentLink = input.paymentMethod === 'payment_link' ? newPaymentLink(options.paymentLinkBaseUrl, now) : undefined
-  const total = roundMoney(subtotal - (discount?.amount ?? 0) + shippingFee)
+  const discountAmount = coupon?.amount ?? 0
+  const total = roundMoney(subtotal - discountAmount + shippingFee)
+  const orderId = new Types.ObjectId()
+  const orderNumber = await nextOrderNumber()
 
-  const saved = await runInTransaction(async (session) => {
-    if (discount) {
-      // Counts the use atomically; fails if the last use was just taken.
-      const used = await Coupon.updateOne(
-        { _id: discount.coupon._id, ...(discount.coupon.usageLimit ? { usedCount: { $lt: discount.coupon.usageLimit } } : {}) },
-        { $inc: { usedCount: 1 } },
-        { session: session ?? undefined }
-      )
-      if (used.modifiedCount !== 1) throw new AppError(422, 'COUPON_INVALID', 'This coupon has been fully used.', { field: 'couponCode' })
-    }
-    const created = await Order.create(
-      [
-        {
-          orderNumber: await nextOrderNumber(),
-          userId: customer?._id ?? null,
-          contact: { email, phone: input.shippingAddress.phone },
-          items,
-          subtotal,
-          discount: { amount: discount?.amount ?? 0, ...(discount ? { couponCode: discount.coupon.code } : {}) },
-          shippingFee,
-          total,
-          currency: BASE_CURRENCY,
-          status: 'processing',
-          statusHistory: [{ status: 'processing', changedAt: now, changedBy: options.adminId, note: 'Manual order created in Admin' }],
-          // Never "paid" on creation: payment is confirmed separately (on delivery, or by the payment provider).
-          paymentStatus: 'pending',
-          paymentMethod: input.paymentMethod,
-          shippingAddress: input.shippingAddress,
-          source: 'admin_manual',
-          ...(input.notes ? { notes: input.notes } : {}),
-          ...(paymentLink ? { paymentLink } : {}),
-        },
-      ],
-      { session }
-    )
-    const order = created[0]
-    if (!order) throw new Error('The order was not created')
-    if (paymentLink) {
-      // The pending payment attempt the provider confirmation will complete.
-      await Payment.create(
-        [{ orderId: order._id, provider: 'payment_link', providerReference: paymentLink.token, method: 'payment_link', amount: total, currency: BASE_CURRENCY, status: 'pending' }],
+  // What has been written so far (undone by hand when transactions are not available).
+  const written = { useReserved: false, holdCreated: false }
+  try {
+    const saved = await runInTransaction(async (session) => {
+      if (coupon) {
+        // One of the coupon's uses, held until the order is paid or cancelled (atomic: fails if the last use was just taken).
+        if (!(await reserveCouponUse(coupon.promotion.coupon._id, session))) throw couponInvalid('This coupon has been fully used.')
+        written.useReserved = true
+        if (customer) {
+          await CouponRedemption.create(
+            [
+              {
+                couponId: coupon.promotion.coupon._id,
+                userId: customer._id,
+                orderId,
+                orderNumber,
+                discountAmount: coupon.amount,
+                status: 'reserved',
+                holdsCoupon: true,
+                reservedAt: now,
+                source: 'admin_manual',
+              },
+            ],
+            { session }
+          )
+          written.holdCreated = true
+        }
+      }
+      const created = await Order.create(
+        [
+          {
+            _id: orderId,
+            orderNumber,
+            userId: customer?._id ?? null,
+            contact: { email, phone: input.shippingAddress.phone },
+            items,
+            subtotal,
+            discount: {
+              amount: discountAmount,
+              ...(coupon
+                ? {
+                    couponId: coupon.promotion.coupon._id,
+                    couponName: { en: coupon.promotion.view.name.en, ar: coupon.promotion.view.name.ar },
+                    couponStatus: 'reserved',
+                    ...(coupon.promotion.coupon.code ? { couponCode: coupon.promotion.coupon.code } : {}),
+                  }
+                : {}),
+            },
+            shippingFee,
+            total,
+            currency: BASE_CURRENCY,
+            displayCurrency: shipping.displayCurrency,
+            exchangeRate: shipping.exchangeRate,
+            status: 'processing',
+            statusHistory: [{ status: 'processing', changedAt: now, changedBy: options.adminId, note: 'Manual order created in Admin' }],
+            // Never "paid" on creation: payment is confirmed separately (on delivery, or by the payment provider).
+            paymentStatus: 'pending',
+            paymentMethod: input.paymentMethod,
+            shippingAddress: input.shippingAddress,
+            source: 'admin_manual',
+            ...(input.notes ? { notes: input.notes } : {}),
+            ...(paymentLink ? { paymentLink } : {}),
+          },
+        ],
         { session }
       )
+      const order = created[0]
+      if (!order) throw new Error('The order was not created')
+      if (paymentLink) {
+        // The pending payment attempt the provider confirmation will complete.
+        await Payment.create(
+          [{ orderId: order._id, provider: 'payment_link', providerReference: paymentLink.token, method: 'payment_link', amount: total, currency: BASE_CURRENCY, status: 'pending' }],
+          { session }
+        )
+      }
+      return order
+    })
+    return toAdminOrder(saved.toObject() as unknown as LeanOrder)
+  } catch (err) {
+    // Without a replica set (local development) nothing is rolled back automatically.
+    if (coupon && !(await usesTransactions().catch(() => false))) {
+      if (written.holdCreated) await CouponRedemption.deleteOne({ orderId, status: 'reserved' }).catch(() => undefined)
+      if (written.useReserved) await unreserveCouponUse(coupon.promotion.coupon._id).catch(() => undefined)
     }
-    return order
-  })
-  return toAdminOrder(saved.toObject() as unknown as LeanOrder)
+    if (coupon && isDuplicateKeyError(err) && written.useReserved && !written.holdCreated) {
+      throw couponInvalid('This customer has already used this coupon (or has an unpaid order with it).')
+    }
+    throw err
+  }
 }
 
 /* ───────────── Admin list / detail ───────────── */
 
-export async function listAdminOrders(limit = 500): Promise<AdminOrderResponse[]> {
-  const orders = await Order.find().sort({ createdAt: -1 }).limit(limit).lean<LeanOrder[]>()
-  return orders.map(toAdminOrder)
+/** Orders shown at once when the Admin does not ask for a page (the Orders page and reports load this list). */
+export const ADMIN_ORDERS_DEFAULT_LIMIT = 500
+
+/**
+ * Admin › Orders, newest first. Without `page`/`limit` the newest 500 (the
+ * Orders page's list); `pagination.total` tells whether there are more.
+ */
+export async function listAdminOrders(page = 1, limit = ADMIN_ORDERS_DEFAULT_LIMIT): Promise<{ data: AdminOrderResponse[]; pagination: { page: number; limit: number; total: number; totalPages: number } }> {
+  const [orders, total] = await Promise.all([
+    Order.find()
+      .sort({ createdAt: -1, _id: -1 })
+      .skip((page - 1) * limit)
+      .limit(limit)
+      .lean<LeanOrder[]>(),
+    Order.estimatedDocumentCount(),
+  ])
+  return { data: orders.map(toAdminOrder), pagination: { page, limit, total, totalPages: Math.max(1, Math.ceil(total / limit)) } }
 }
 
 export async function getAdminOrder(orderNumber: string): Promise<AdminOrderResponse> {

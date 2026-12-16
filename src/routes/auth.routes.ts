@@ -23,7 +23,7 @@ export interface AuthDeps {
   cookies: SessionCookies
   auth: AuthMiddleware
   limiters: AuthRateLimiters
-  /** Verifies Firebase ID tokens (Google / phone sign-in). */
+  /** Verifies Firebase ID tokens (Google / Apple / phone sign-in). */
   firebase: FirebaseVerifier
 }
 
@@ -111,7 +111,7 @@ export function createAuthRouter(deps: AuthDeps): Router {
   })
 
   /**
-   * Google / phone sign-in: exchanges a Firebase ID token (identity verified
+   * Google / Apple / phone sign-in: exchanges a Firebase ID token (identity verified
    * by Firebase) for the usual customer session cookie. 201 when a new
    * account was created. Follow-up answers: 422 PROFILE_REQUIRED (send the
    * name), 409 LINK_PASSWORD_REQUIRED (send the existing account's password),
