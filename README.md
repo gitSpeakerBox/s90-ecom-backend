@@ -161,6 +161,7 @@ Thirteen collections (`src/models`), no seed data:
 | Category | One collection for jerseys and shoes (the storefront's "collections") | optional `parentId` → Category; unique `slug`; unique name per type (case-insensitive) |
 | Badge | Normal badges and sponsor badges (`type`) | sponsor badges need a logo |
 | Banner | Hero and sub banners (`kind` + `placement`) | optional `categoryId` → Category, or `link` |
+| Reel | Product page media row: images and videos by product category (Admin › Reels Management; `GET /api/reels?category=`, `/api/admin/reels`) | `category` = a product type (`jersey` / `shoe` / `clothes`, as `Product.type`); image / video in Cloudinary |
 | User | Customers, staff, admins (`roles`) | Argon2id/bcrypt `passwordHash` only (plaintext rejected), never selected or serialised; failed-login counter and temporary lock |
 | Session | Signed-in browsers (storefront or Admin) | `userId` → User; SHA-256 `tokenHash` only; deleted automatically after expiry (TTL index) |
 | Address | Saved delivery addresses | `userId` → User; one default per user |
@@ -168,8 +169,8 @@ Thirteen collections (`src/models`), no seed data:
 | Order | Orders with item **snapshots** (prices, options, badges at purchase) | optional `userId` (guest checkout); totals validated; sequential `orderNumber` |
 | Payment | Payment attempts (future-ready, no gateway yet) | `orderId` → Order; unique provider reference |
 | Coupon | Percentage / fixed discounts | unique upper-case `code` |
-| Setting | Store configuration by key (shipping, currency, jersey options, countries) | value validated per key |
-| Counter | Atomic sequences | `nextOrderNumber()` → `S90-100001`, `S90-100002`… |
+| Setting | Store configuration by key (shipping, currency, jersey options, countries, international access) | value validated per key |
+| Counter | Atomic sequences | `nextOrderNumber(country)` → one counter per delivery country: `QA000201`, `QA000202`…, `AE000201`… (older `S90-100001` numbers stay valid) |
 
 Types: `src/types/enums.ts` (allowed values), `src/types/documents.ts` (stored shapes),
 `src/validation/*` (Zod request schemas), `src/types/dto/requests.ts` (types inferred from them)

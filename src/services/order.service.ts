@@ -205,12 +205,13 @@ export async function createManualOrder(input: CreateManualOrderRequest, options
   const discountAmount = coupon?.amount ?? 0
   const total = roundMoney(subtotal - discountAmount + shippingFee)
   const orderId = new Types.ObjectId()
-  const orderNumber = await nextOrderNumber()
 
   // What has been written so far (undone by hand when transactions are not available).
   const written = { useReserved: false, holdCreated: false }
   try {
     const saved = await runInTransaction(async (session) => {
+      // Numbered inside the transaction (per delivery country), so only a saved order uses a number.
+      const orderNumber = await nextOrderNumber(input.shippingAddress.countryCode, session)
       if (coupon) {
         // One of the coupon's uses, held until the order is paid or cancelled (atomic: fails if the last use was just taken).
         if (!(await reserveCouponUse(coupon.promotion.coupon._id, session))) throw couponInvalid('This coupon has been fully used.')

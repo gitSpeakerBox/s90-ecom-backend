@@ -1,5 +1,7 @@
 import { Router } from 'express'
 import { listStorefrontBanners } from '../services/banner.service.js'
+import { listStorefrontReels } from '../services/reel.service.js'
+import { reelListQuerySchema } from '../validation/reel.schemas.js'
 import { listStorefrontCategories } from '../services/category.service.js'
 import { listActiveCoupons } from '../services/coupon.service.js'
 import { quoteCart } from '../services/pricing.service.js'
@@ -84,6 +86,19 @@ export function createBannersRouter(): Router {
   router.get('/', async (req, res) => {
     const query = bannerListQuerySchema.parse(req.query)
     res.set('Cache-Control', PUBLIC_CACHE).json({ data: await cached(cacheKey('banners', query), 60_000, () => listStorefrontBanners(query)) })
+  })
+  return router
+}
+
+/**
+ * GET /api/reels?category=jersey|shoe|clothes — the active images and videos of a product
+ * category for the product page media row, newest first (`?limit=`, default 6).
+ */
+export function createReelsRouter(): Router {
+  const router = Router()
+  router.get('/', async (req, res) => {
+    const query = reelListQuerySchema.parse(req.query)
+    res.set('Cache-Control', PUBLIC_CACHE).json({ data: await cached(cacheKey('reels', query), 60_000, () => listStorefrontReels(query)) })
   })
   return router
 }

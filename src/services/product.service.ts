@@ -15,7 +15,7 @@ import type {
   ProductDetailResponse,
   ProductResponse,
 } from '../types/dto/responses.js'
-import { CLOTHES_SIZES, LIMITS, type ProductStatus, type ProductType } from '../types/enums.js'
+import { CLOTHES_SIZES, LIMITS, type ProductGender, type ProductStatus, type ProductType } from '../types/enums.js'
 import { AppError } from '../utils/AppError.js'
 import { cached } from '../utils/cache.js'
 import { sizedImage, sizedImageUrl } from '../utils/imageUrl.js'
@@ -201,6 +201,11 @@ async function buildFilter(query: ProductListQuery | AdminProductListQuery, stor
     and.push({ price: { ...(query.minPrice !== undefined ? { $gte: query.minPrice } : {}), ...(query.maxPrice !== undefined ? { $lte: query.maxPrice } : {}) } })
   }
   if (query.featured !== undefined) and.push({ isFeatured: query.featured })
+  if (query.gender) {
+    // Jerseys saved before size types existed count as men's (as on the product page).
+    const jerseySizeTypes: (ProductGender | null)[] = query.gender === 'men' ? ['men', null] : [query.gender]
+    and.push({ $or: [{ type: 'jersey', sizeType: { $in: jerseySizeTypes } }, { type: 'shoe', gender: query.gender }] })
+  }
   if (query.q) {
     // Substring search (partial words, both languages); the Admin also finds SKUs and slugs.
     const rx = new RegExp(escapeRegex(query.q), 'i')

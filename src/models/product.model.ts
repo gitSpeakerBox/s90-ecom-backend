@@ -1,6 +1,6 @@
 import { model, Schema, type HydratedDocument, type Model } from 'mongoose'
 import type { PricedOption, ProductAttributesDoc, ProductCustomizationDoc, ProductDoc, ProductVariantDoc, ToggleOption } from '../types/documents.js'
-import { BASE_CURRENCY, JERSEY_SIZE_TYPES, LIMITS, PRODUCT_STATUSES, PRODUCT_TYPES, sizeProblem } from '../types/enums.js'
+import { BASE_CURRENCY, JERSEY_SIZE_TYPES, LIMITS, PRODUCT_GENDERS, PRODUCT_STATUSES, PRODUCT_TYPES, sizeProblem } from '../types/enums.js'
 import { toJSONPlugin } from './plugins/toJSON.js'
 import {
   baseSchemaOptions,
@@ -76,6 +76,8 @@ export const productSchema = new Schema<ProductDoc>(
     status: { type: String, required: true, enum: PRODUCT_STATUSES, default: 'draft' },
     // Jerseys: men's / women's / kids' sizes. Shoes and clothes have none.
     sizeType: { type: String, enum: [...JERSEY_SIZE_TYPES, null], default: undefined },
+    // Shoes: men's / women's / kids' (optional). Jerseys use sizeType; clothes have none.
+    gender: { type: String, enum: [...PRODUCT_GENDERS, null], default: undefined },
     slug: {
       type: String,
       required: true,
@@ -122,6 +124,8 @@ productSchema.pre('validate', function () {
   const p = this
   // Size types are for jerseys only.
   if ((p.type === 'shoe' || p.type === 'clothes') && p.sizeType) p.sizeType = undefined
+  // A separate gender is for shoes only.
+  if ((p.type === 'jersey' || p.type === 'clothes') && p.gender) p.gender = undefined
   // Sizes must belong to the product type (and jersey size type) and appear once.
   const seen = new Set<string>()
   p.variants.forEach((v, i) => {

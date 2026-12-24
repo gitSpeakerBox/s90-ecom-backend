@@ -242,11 +242,20 @@ export const countriesSettingSchema = z
   .max(250)
   .refine((list) => new Set(list.map((c) => c.code)).size === list.length, 'country codes must be unique')
 
+/**
+ * Admin › Settings › International Access. On: the phone-number country
+ * lists (login, sign-up, checkout contact) offer every country. Off (also
+ * while never saved): only the countries added in Shipping & Delivery.
+ * Delivery countries, shipping charges and currencies are not affected.
+ */
+export const internationalAccessSettingSchema = z.object({ enabled: z.boolean() }).strict()
+
 export const SETTING_VALUE_SCHEMAS = {
   shipping: shippingSettingSchema,
   currency: currencySettingSchema,
   jersey_options: jerseyOptionsSettingSchema,
   countries: countriesSettingSchema,
+  international_access: internationalAccessSettingSchema,
 } as const satisfies Record<SettingKey, z.ZodType>
 
 export interface SettingValues {
@@ -254,6 +263,7 @@ export interface SettingValues {
   currency: z.infer<typeof currencySettingSchema>
   jersey_options: z.infer<typeof jerseyOptionsSettingSchema>
   countries: z.infer<typeof countriesSettingSchema>
+  international_access: z.infer<typeof internationalAccessSettingSchema>
 }
 
 /** Admin request body: PUT /settings/:key */
@@ -262,6 +272,7 @@ export const updateSettingSchema = z.discriminatedUnion('key', [
   z.object({ key: z.literal('currency'), value: currencySettingSchema, description: z.string().max(200).optional() }),
   z.object({ key: z.literal('jersey_options'), value: jerseyOptionsSettingSchema, description: z.string().max(200).optional() }),
   z.object({ key: z.literal('countries'), value: countriesSettingSchema, description: z.string().max(200).optional() }),
+  z.object({ key: z.literal('international_access'), value: internationalAccessSettingSchema, description: z.string().max(200).optional() }),
 ])
 
 export const settingKeySchema = z.enum(SETTING_KEYS)

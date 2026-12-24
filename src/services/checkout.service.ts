@@ -217,13 +217,15 @@ export async function placeCheckoutOrder(input: CreateOrderRequest, customer: Us
   const discount = applied?.amount ?? 0
   const total = roundMoney(subtotal - discount + shippingFee)
   const orderId = new Types.ObjectId()
-  const orderNumber = await nextOrderNumber()
+  // Numbered inside the transaction (per delivery country), so only a saved order uses a number.
+  let orderNumber = ''
   const now = new Date()
   const couponName = applied ? { en: applied.promotion.view.name.en, ar: applied.promotion.view.name.ar } : null
 
   // What has been written so far (undone by hand when transactions are not available).
   const written = { useReserved: false, holdCreated: false }
   const write = async (session: ClientSession | null) => {
+    orderNumber = await nextOrderNumber(input.shippingAddress.countryCode, session)
     if (applied && customer) {
       // One of the coupon's uses: atomic, so two orders cannot both take the last one.
       if (!(await reserveCouponUse(applied.promotion.coupon._id, session))) {

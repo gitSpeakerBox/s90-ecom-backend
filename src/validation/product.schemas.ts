@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { JERSEY_SIZE_TYPES, LIMITS, PRODUCT_STATUSES, PRODUCT_TYPES, sizeProblem, type ProductType } from '../types/enums.js'
+import { JERSEY_SIZE_TYPES, LIMITS, PRODUCT_GENDERS, PRODUCT_STATUSES, PRODUCT_TYPES, sizeProblem, type ProductType } from '../types/enums.js'
 import {
   ALWAYS_REFINE,
   NOT_EMPTY,
@@ -66,6 +66,8 @@ const productFields = z.object({
   type: z.enum(PRODUCT_TYPES),
   /** Jerseys: men's, women's or kids' sizes (required for a new jersey; not used by shoes or clothes). */
   sizeType: z.enum(JERSEY_SIZE_TYPES).optional(),
+  /** Shoes: men's, women's or kids' (optional; not used by jerseys or clothes). */
+  gender: z.enum(PRODUCT_GENDERS).optional(),
   status: z.enum(PRODUCT_STATUSES).default('draft'),
   slug: slugSchema,
   sku: skuSchema,
@@ -97,6 +99,7 @@ function productRules(input: unknown, ctx: z.RefinementCtx): void {
   const variants = Array.isArray(p.variants) ? (p.variants as { size?: unknown; isAvailable?: unknown }[]) : undefined
   const sizeType = typeof p.sizeType === 'string' ? (p.sizeType as (typeof JERSEY_SIZE_TYPES)[number]) : undefined
   if ((type === 'shoe' || type === 'clothes') && sizeType) ctx.addIssue({ code: 'custom', path: ['sizeType'], message: 'is only used for jerseys' })
+  if ((type === 'jersey' || type === 'clothes') && typeof p.gender === 'string') ctx.addIssue({ code: 'custom', path: ['gender'], message: 'is only used for shoes' })
   // Jersey sizes are checked here when the size type is sent (otherwise by the model, against the stored one).
   if (type && variants && (type === 'shoe' || type === 'clothes' || (type === 'jersey' && sizeType))) {
     const seen = new Set<string>()
@@ -160,6 +163,7 @@ export const updateProductSchema = partialUpdate(productBodyFields)
     customization: partialUpdate(productCustomizationInputSchema).optional(),
     // null clears these optional fields.
     sizeType: z.enum(JERSEY_SIZE_TYPES).nullable().optional(),
+    gender: z.enum(PRODUCT_GENDERS).nullable().optional(),
     description: partialLocalizedTextSchema().nullable().optional(),
     brand: z.string().trim().max(120).nullable().optional(),
     team: z.string().trim().max(120).nullable().optional(),
@@ -195,6 +199,8 @@ const listFields = {
   /** Category ID or slug; includes its sub-categories. */
   category: z.union([objectIdSchema, slugSchema]).optional(),
   q: z.string().trim().min(1).max(100).optional(),
+  /** Men / women / kids: jerseys by size type, shoes by their gender (clothes never match). */
+  gender: z.enum(PRODUCT_GENDERS).optional(),
   sizes: csvQuerySchema.optional(),
   teams: csvQuerySchema.optional(),
   brands: csvQuerySchema.optional(),

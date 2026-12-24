@@ -17,6 +17,7 @@ import type {
   OrderOptionCode,
   OrderSource,
   PaymentLinkStatus,
+  ReelMediaType,
   OrderStatus,
   PaymentMethod,
   PaymentStatus,
@@ -100,6 +101,8 @@ export interface ProductDoc extends Timestamps {
   type: ProductType
   /** Jerseys only: men's, women's or kids' sizes (unset on products saved before = men's). */
   sizeType?: JerseySizeType | null
+  /** Shoes only: men's, women's or kids' (optional; unset = shown under every gender's "All"). */
+  gender?: JerseySizeType | null
   status: ProductStatus
   slug: string
   sku: string
@@ -475,6 +478,29 @@ export interface CouponRedemptionDoc extends Timestamps {
 }
 
 /* ───────────── Counter (atomic sequences, e.g. order numbers) ───────────── */
+
+/* ───────────── Reel ───────────── */
+
+/** An uploaded reel / video / photo (Cloudinary). */
+export interface ReelMediaDoc {
+  type: ReelMediaType
+  /** HTTPS delivery URL of the file. */
+  url: string
+  /** Cloudinary public ID (to transform or delete the file). */
+  publicId?: string
+  width?: number
+  height?: number
+  /** Videos: length in seconds and a still frame shown before playing. */
+  duration?: number
+  posterUrl?: string
+}
+
+export interface ReelDoc extends Timestamps {
+  /** Product category (the products' own `type`): shown on every product page of that type. */
+  category: ProductType
+  media: ReelMediaDoc
+  isActive: boolean
+}
 
 export interface CounterDoc {
   /** Sequence name, e.g. "order". */

@@ -1,6 +1,6 @@
 import type { RequestHandler } from 'express'
 import multer from 'multer'
-import { LIMITS } from '../types/enums.js'
+import { LIMITS, REEL_LIMITS } from '../types/enums.js'
 
 /**
  * Multipart parsing for image uploads. Files stay in memory (never written to
@@ -23,3 +23,13 @@ export const uploadImages: RequestHandler = parser.array('images', LIMITS.images
 
 /** Exactly one image in the `image` field (replacement). */
 export const uploadImage: RequestHandler = parser.single('image')
+
+/**
+ * Admin › Reels Management: one image or video in the `media` field. Videos
+ * may be larger than images; the real type and the per-type size limit are
+ * checked by the reel service before anything reaches Cloudinary.
+ */
+export const uploadReelMedia: RequestHandler = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: REEL_LIMITS.videoMaxBytes, files: 1, fields: 5, fieldSize: 64 * 1024, parts: 6 },
+}).single('media')

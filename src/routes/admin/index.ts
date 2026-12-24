@@ -8,6 +8,7 @@ import { createAdminCouponsRouter } from './coupons.routes.js'
 import { createAdminOrdersRouter, type OrderAdminDeps } from './orders.routes.js'
 import { createAdminSettingsRouter } from '../settings.routes.js'
 import { createAdminProductsRouter, type ProductAdminDeps } from './products.routes.js'
+import { createAdminReelsRouter } from './reels.routes.js'
 import { createAdminUsersRouter } from './users.routes.js'
 
 /**
@@ -43,6 +44,7 @@ export function createAdminRouter(deps: AuthDeps & ProductAdminDeps & OrderAdmin
   router.use('/categories', clearsStorefrontCache, createAdminCategoriesRouter(deps))
   router.use('/badges', clearsStorefrontCache, createAdminBadgesRouter(deps))
   router.use('/banners', clearsStorefrontCache, createAdminBannersRouter(deps))
+  router.use('/reels', clearsStorefrontCache, createAdminReelsRouter(deps))
   router.use('/coupons', createAdminCouponsRouter(deps))
   router.use('/settings', createAdminSettingsRouter(deps.auth))
   router.use('/users', createAdminUsersRouter(deps.auth))

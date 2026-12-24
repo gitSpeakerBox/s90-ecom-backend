@@ -8,7 +8,7 @@ import { createAccountRouter } from './account.routes.js'
 import { createAdminRouter } from './admin/index.js'
 import { createAuthRouter } from './auth.routes.js'
 import { createCartRouter } from './cart.routes.js'
-import { createBannersRouter, createCategoriesRouter, createCheckoutRouter, createCouponsRouter } from './catalog.routes.js'
+import { createBannersRouter, createCategoriesRouter, createCheckoutRouter, createCouponsRouter, createReelsRouter } from './catalog.routes.js'
 import { createHealthRouter } from './health.routes.js'
 import { createPaymentsRouter } from './payments.routes.js'
 import { createProductsRouter } from './products.routes.js'
@@ -41,6 +41,7 @@ export function createApiRouter(config: AppConfig): Router {
   router.use('/products', createProductsRouter(deps.storefrontLimiters))
   router.use('/categories', createCategoriesRouter())
   router.use('/banners', createBannersRouter())
+  router.use('/reels', createReelsRouter())
   router.use('/coupons', createCouponsRouter())
   router.use('/settings', createSettingsRouter())
   router.use('/checkout', createCheckoutRouter(deps.auth, deps.storefrontLimiters))

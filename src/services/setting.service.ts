@@ -216,12 +216,15 @@ export interface StorefrontCountry {
  * (navbar, checkout): every active country the admin configured. Until the
  * shipping setting is saved for the first time these are the store's
  * original countries (shipping stays unavailable until charges are saved).
+ * `internationalAccess` (Admin › Settings › International Access, off until
+ * saved) tells the storefront to offer every country in the phone fields.
  */
-export async function storefrontCountries(): Promise<{ configured: boolean; countries: StorefrontCountry[] }> {
-  const stored = await getSetting('shipping')
+export async function storefrontCountries(): Promise<{ configured: boolean; internationalAccess: boolean; countries: StorefrontCountry[] }> {
+  const [stored, access] = await Promise.all([getSetting('shipping'), getSetting('international_access')])
   const rates = stored.value?.rates ?? initialRates()
   return {
     configured: stored.value !== null,
+    internationalAccess: access.value?.enabled ?? false,
     countries: rates
       .filter((r) => r.isActive)
       .map((r) => ({

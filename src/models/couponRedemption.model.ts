@@ -22,7 +22,7 @@ export const couponRedemptionSchema = new Schema<CouponRedemptionDoc>(
     couponId: { type: Schema.Types.ObjectId, ref: 'Coupon', required: true, immutable: true },
     userId: { type: Schema.Types.ObjectId, ref: 'User', required: true, immutable: true },
     orderId: { type: Schema.Types.ObjectId, ref: 'Order', required: true, immutable: true },
-    orderNumber: { type: String, required: true, immutable: true, match: [ORDER_NUMBER_PATTERN, 'must look like S90-100001'] },
+    orderNumber: { type: String, required: true, immutable: true, match: [ORDER_NUMBER_PATTERN, 'must look like QA000201'] },
     discountAmount: { ...moneyField(true, 0.01) },
     status: { type: String, required: true, enum: COUPON_REDEMPTION_STATUSES, default: 'reserved' },
     holdsCoupon: { type: Boolean, required: true, default: true },

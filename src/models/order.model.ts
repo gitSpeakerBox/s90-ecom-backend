@@ -135,7 +135,7 @@ const paymentLinkSchema = new Schema<OrderPaymentLinkDoc>(
 
 export const orderSchema = new Schema<OrderDoc>(
   {
-    orderNumber: { type: String, required: true, trim: true, immutable: true, match: [ORDER_NUMBER_PATTERN, 'must look like S90-100001'] },
+    orderNumber: { type: String, required: true, trim: true, immutable: true, match: [ORDER_NUMBER_PATTERN, 'must look like QA000201'] },
     userId: { type: Schema.Types.ObjectId, ref: 'User', default: null },
     contact: { type: contactSchema, required: true },
     items: {

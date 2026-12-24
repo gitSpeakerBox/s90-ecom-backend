@@ -3,6 +3,7 @@ export { Product, productSchema, type ProductDocument } from './product.model.js
 export { Category, categorySchema, type CategoryDocument } from './category.model.js'
 export { Badge, badgeSchema, type BadgeDocument } from './badge.model.js'
 export { Banner, bannerSchema, type BannerDocument } from './banner.model.js'
+export { Reel, reelSchema, type ReelDocument } from './reel.model.js'
 export { User, userSchema, type UserDocument } from './user.model.js'
 export { Session, sessionSchema, type SessionDocument } from './session.model.js'
 export { Address, addressSchema, type AddressDocument } from './address.model.js'
@@ -26,9 +27,10 @@ import { CouponRedemption } from './couponRedemption.model.js'
 import { Order } from './order.model.js'
 import { Payment } from './payment.model.js'
 import { Product } from './product.model.js'
+import { Reel } from './reel.model.js'
 import { Session } from './session.model.js'
 import { Setting } from './setting.model.js'
 import { User } from './user.model.js'
 import { Wishlist } from './wishlist.model.js'
 
-export const ALL_MODELS = [Product, Category, Badge, Banner, User, Session, Address, Wishlist, Cart, Order, Payment, Coupon, CouponRedemption, Setting, Counter] as const
+export const ALL_MODELS = [Product, Category, Badge, Banner, Reel, User, Session, Address, Wishlist, Cart, Order, Payment, Coupon, CouponRedemption, Setting, Counter] as const

@@ -32,6 +32,14 @@ export type ProductStatus = (typeof PRODUCT_STATUSES)[number]
 export const JERSEY_SIZE_TYPES = ['men', 'women', 'kids'] as const
 export type JerseySizeType = (typeof JERSEY_SIZE_TYPES)[number]
 
+/**
+ * Who a product is for (storefront search: Jerseys / Shoes › Men, Women, Kids).
+ * Jerseys take it from their size type; shoes have their own optional `gender`
+ * (Admin › Products); clothes have none.
+ */
+export const PRODUCT_GENDERS = JERSEY_SIZE_TYPES
+export type ProductGender = JerseySizeType
+
 /** Jersey letter sizes (all size types). */
 export const JERSEY_SIZES = ['XXS', 'XS', 'S', 'M', 'L', 'XL', 'XXL', '3XL', '4XL'] as const
 /** Additional numeric kids' sizes. */
@@ -262,10 +270,28 @@ export const PAYMENT_LINK_TTL_DAYS = 7
 export const PAYMENT_TRANSACTION_STATUSES = ['initiated', 'pending', 'succeeded', 'failed', 'refunded', 'cancelled'] as const
 export type PaymentTransactionStatus = (typeof PAYMENT_TRANSACTION_STATUSES)[number]
 
-/** Order numbers: S90-<6+ digits>, generated from the "order" counter. */
-export const ORDER_NUMBER_PREFIX = 'S90-' as const
-export const ORDER_NUMBER_OFFSET = 100000
-export const ORDER_NUMBER_PATTERN = /^S90-\d{6,}$/
+/**
+ * Order numbers: the delivery country's ISO code + a 6-digit number from that
+ * country's own counter ("order:QA", "order:AE"…), e.g. QA000201, AE000201.
+ * The first order of every country is OFFSET + 1. Orders placed before
+ * country numbering keep their original "S90-100001" numbers, which stay valid.
+ */
+export const ORDER_NUMBER_DIGITS = 6
+export const ORDER_NUMBER_OFFSET = 200
+export const ORDER_NUMBER_PATTERN = /^(?:[A-Z]{2}\d{6,}|S90-\d{6,})$/
+
+/* ───────────── Reels (Admin › Reels Management, product page media row) ───────────── */
+
+/** The uploaded file: an image or a video (detected from the file itself). */
+export const REEL_MEDIA_TYPES = ['image', 'video'] as const
+export type ReelMediaType = (typeof REEL_MEDIA_TYPES)[number]
+
+export const REEL_LIMITS = {
+  /** Largest accepted video upload (bytes); images use LIMITS.imageMaxBytes. */
+  videoMaxBytes: 50 * 1024 * 1024,
+  /** Cards on the product page (one row on desktop). */
+  perProductPage: 6,
+} as const
 
 /* ───────────── Coupons & settings ───────────── */
 
@@ -289,7 +315,7 @@ export const COUPON_RELEASE_REASONS = ['order_cancelled', 'payment_failed', 'pay
 export type CouponReleaseReason = (typeof COUPON_RELEASE_REASONS)[number]
 
 /** Keys of the Setting collection (one document per key; value shapes in validation/setting.schemas.ts). */
-export const SETTING_KEYS = ['shipping', 'currency', 'jersey_options', 'countries'] as const
+export const SETTING_KEYS = ['shipping', 'currency', 'jersey_options', 'countries', 'international_access'] as const
 export type SettingKey = (typeof SETTING_KEYS)[number]
 
 /* ───────────── Limits ───────────── */

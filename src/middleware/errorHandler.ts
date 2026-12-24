@@ -44,7 +44,11 @@ function toResponse(err: unknown, isProduction: boolean): { status: number; body
     if (err.status >= 400 && err.status < 500) return { status: err.status, body: { code: 'BAD_REQUEST', message: err.message } }
   }
   if (err instanceof multer.MulterError) {
-    if (err.code === 'LIMIT_FILE_SIZE') return { status: 413, body: { code: 'FILE_TOO_LARGE', message: 'Each image must be at most 5 MB.' } }
+    if (err.code === 'LIMIT_FILE_SIZE') {
+      // Reels (`media`) accept videos up to 50 MB; every other upload is an image.
+      const message = err.field === 'media' ? 'The file must be at most 50 MB.' : 'Each image must be at most 5 MB.'
+      return { status: 413, body: { code: 'FILE_TOO_LARGE', message } }
+    }
     if (err.code === 'LIMIT_FILE_COUNT' || err.code === 'LIMIT_PART_COUNT') {
       return { status: 400, body: { code: 'TOO_MANY_FILES', message: 'Too many files in one request.' } }
     }
